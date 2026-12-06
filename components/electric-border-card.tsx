@@ -188,7 +188,7 @@ export default function ElectricBorderCard({ image, className, product }: Electr
                 ${product.price.toFixed(2)}
               </span>
               {product.rating > 0 && (
-                <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded text-[10px] text-amber-500 font-bold">
+                <div className="flex items-center gap-1 text-xs text-amber-500 font-bold">
                   <span>★</span>
                   <span>{product.rating.toFixed(1)}</span>
                 </div>
