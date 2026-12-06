@@ -92,25 +92,11 @@ export function StoreFront({
   useEffect(() => {
     setMounted(true)
   }, [])
-  // Entry popup shows once per session so returning to "/" does not re-block the user.
-  const [dealsOpen, setDealsOpen] = useState(false)
-  React.useEffect(() => {
-    try {
-      if (!window.sessionStorage.getItem("astore_deals_dismissed")) {
-        setDealsOpen(true)
-      }
-    } catch {
-      setDealsOpen(true)
-    }
-  }, [])
+  // Entry popup shows every time the user accesses the home page.
+  const [dealsOpen, setDealsOpen] = useState(true)
 
   const dismissDealsPopup = () => {
     setDealsOpen(false)
-    try {
-      window.sessionStorage.setItem("astore_deals_dismissed", "1")
-    } catch {
-      // Ignore storage error
-    }
   }
   const [dealsConfig] = useState<DealsPopupConfig>(
     () =>

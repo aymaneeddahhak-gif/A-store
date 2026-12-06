@@ -136,6 +136,43 @@ export interface CustomerProfile {
   id: string
   name: string
   email: string
+  code?: string
+  tier?: string
+  age?: number | null
+  gender?: string
+  avatar?: string
+}
+
+export interface CustomerProfileInput {
+  name: string
+  code?: string
+  tier?: string
+  age?: number | null
+  gender?: string
+  email: string
+  avatar?: string
+}
+
+function mapAuthUserToProfile(u: {
+  id: string
+  email?: string | null
+  user_metadata?: Record<string, unknown>
+}): CustomerProfile {
+  const meta = u.user_metadata ?? {}
+  const parsedAge = Number(meta.age)
+  return {
+    id: u.id,
+    name: (meta.full_name as string | undefined) || u.email?.split("@")[0] || "—",
+    email: u.email ?? "—",
+    code: typeof meta.code === "string" && meta.code.trim() ? meta.code.trim() : undefined,
+    tier: typeof meta.tier === "string" && meta.tier.trim() ? meta.tier.trim() : undefined,
+    age: Number.isFinite(parsedAge) && parsedAge > 0 ? parsedAge : null,
+    gender: typeof meta.gender === "string" && meta.gender.trim() ? meta.gender.trim() : undefined,
+    avatar:
+      typeof meta.avatar_url === "string" && meta.avatar_url.trim()
+        ? meta.avatar_url.trim()
+        : undefined,
+  }
 }
 
 /**
@@ -162,11 +199,7 @@ export async function listCustomerProfilesAction(): Promise<
     if (error) return { ok: false, error: error.message }
     const batch = data?.users ?? []
     for (const u of batch) {
-      allUsers.push({
-        id: u.id,
-        name: (u.user_metadata?.full_name as string | undefined) || u.email?.split("@")[0] || "—",
-        email: u.email ?? "—",
-      })
+      allUsers.push(mapAuthUserToProfile(u))
     }
     if (batch.length < 200) break
   }
@@ -175,4 +208,112 @@ export async function listCustomerProfilesAction(): Promise<
     ok: true,
     data: allUsers,
   }
+}
+
+export async function createCustomerProfileAction(
+  input: CustomerProfileInput
+): Promise<DashboardActionResult<CustomerProfile>> {
+  const supabase = await createSupabaseServerClient()
+  const { data: auth } = await supabase.auth.getUser()
+  if (!auth?.user) return { ok: false, error: "You must be signed in." }
+  if (!isAdminEmail(auth.user.email)) {
+    return { ok: false, error: "Restricted to the store admin." }
+  }
+  const admin = createSupabaseAdminClient()
+  if (!admin) {
+    return { ok: false, error: "Needs SUPABASE_SERVICE_ROLE_KEY in the environment." }
+  }
+
+  const name = input.name.trim()
+  const email = input.email.trim().toLowerCase()
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Valid name and email are required." }
+  }
+
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: {
+      full_name: name,
+      code: input.code?.trim() || undefined,
+      tier: input.tier?.trim() || "Standard",
+      age: input.age && Number.isFinite(input.age) ? input.age : undefined,
+      gender: input.gender?.trim() || undefined,
+      avatar_url: input.avatar?.trim() || undefined,
+    },
+  })
+  if (error || !data?.user) {
+    return { ok: false, error: error?.message || "Could not create user." }
+  }
+
+  revalidatePath("/seller")
+  return { ok: true, data: mapAuthUserToProfile(data.user) }
+}
+
+export async function updateCustomerProfileAction(
+  userId: string,
+  input: CustomerProfileInput
+): Promise<DashboardActionResult<CustomerProfile>> {
+  const supabase = await createSupabaseServerClient()
+  const { data: auth } = await supabase.auth.getUser()
+  if (!auth?.user) return { ok: false, error: "You must be signed in." }
+  if (!isAdminEmail(auth.user.email)) {
+    return { ok: false, error: "Restricted to the store admin." }
+  }
+  const admin = createSupabaseAdminClient()
+  if (!admin) {
+    return { ok: false, error: "Needs SUPABASE_SERVICE_ROLE_KEY in the environment." }
+  }
+
+  const name = input.name.trim()
+  const email = input.email.trim().toLowerCase()
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Valid name and email are required." }
+  }
+
+  const { data: existing } = await admin.auth.admin.getUserById(userId)
+  const prevMeta = (existing?.user?.user_metadata ?? {}) as Record<string, unknown>
+
+  const { data, error } = await admin.auth.admin.updateUserById(userId, {
+    email,
+    user_metadata: {
+      ...prevMeta,
+      full_name: name,
+      code: input.code?.trim() || prevMeta.code,
+      tier: input.tier?.trim() || "Standard",
+      age: input.age && Number.isFinite(input.age) ? input.age : null,
+      gender: input.gender?.trim() || null,
+      avatar_url: input.avatar?.trim() || null,
+    },
+  })
+  if (error || !data?.user) {
+    return { ok: false, error: error?.message || "Could not update user." }
+  }
+
+  revalidatePath("/seller")
+  return { ok: true, data: mapAuthUserToProfile(data.user) }
+}
+
+export async function deleteCustomerProfileAction(
+  userId: string
+): Promise<DashboardActionResult> {
+  const supabase = await createSupabaseServerClient()
+  const { data: auth } = await supabase.auth.getUser()
+  if (!auth?.user) return { ok: false, error: "You must be signed in." }
+  if (!isAdminEmail(auth.user.email)) {
+    return { ok: false, error: "Restricted to the store admin." }
+  }
+  if (userId === auth.user.id) {
+    return { ok: false, error: "You cannot delete your currently signed-in admin account." }
+  }
+  const admin = createSupabaseAdminClient()
+  if (!admin) {
+    return { ok: false, error: "Needs SUPABASE_SERVICE_ROLE_KEY in the environment." }
+  }
+
+  const { error } = await admin.auth.admin.deleteUser(userId)
+  if (error) return { ok: false, error: error.message }
+
+  revalidatePath("/seller")
+  return { ok: true, data: null }
 }

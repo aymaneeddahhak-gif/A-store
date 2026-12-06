@@ -24,15 +24,22 @@ type SellerNavContextValue = {
   scheduleCloseFlyout: () => void
   cancelCloseFlyout: () => void
   sellerTab: string
-  setSellerTab: (tab: string) => void
+  setSellerTab: (tab: string, resetForm?: boolean) => void
+  navSeq: number
 }
 
 const SellerNavContext = createContext<SellerNavContextValue | undefined>(undefined)
 
 export function SellerNavProvider({ children }: { children: ReactNode }) {
   const [flyoutOpen, setFlyoutOpenState] = useState(false)
-  const [sellerTab, setSellerTab] = useState("Dashboard")
+  const [sellerTab, setSellerTabState] = useState("Dashboard")
+  const [navSeq, setNavSeq] = useState(0)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const setSellerTab = useCallback((tab: string, resetForm = true) => {
+    setSellerTabState(tab)
+    if (resetForm) setNavSeq((n) => n + 1)
+  }, [])
 
   const cancelCloseFlyout = useCallback(() => {
     if (closeTimerRef.current) {
@@ -75,8 +82,9 @@ export function SellerNavProvider({ children }: { children: ReactNode }) {
       cancelCloseFlyout,
       sellerTab,
       setSellerTab,
+      navSeq,
     }),
-    [flyoutOpen, setFlyoutOpen, openFlyout, scheduleCloseFlyout, cancelCloseFlyout, sellerTab]
+    [flyoutOpen, setFlyoutOpen, openFlyout, scheduleCloseFlyout, cancelCloseFlyout, sellerTab, setSellerTab, navSeq]
   )
 
   return <SellerNavContext.Provider value={value}>{children}</SellerNavContext.Provider>

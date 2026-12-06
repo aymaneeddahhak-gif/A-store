@@ -85,6 +85,155 @@ function buildSellerStarterProducts(userId: string) {
   ]
 }
 
+function buildSellerStarterOrders(
+  userId: string,
+  products: Array<{
+    id: number
+    name: string
+    price: number
+    category: string
+    image: string
+    likes?: number
+    rating?: number
+  }>
+) {
+  const [jersey, sneakers, dress] = products
+  if (!jersey || !sneakers || !dress) return []
+
+  const daysAgo = (days: number) =>
+    new Date(Date.now() - days * 86_400_000).toISOString()
+
+  const makeItem = (
+    p: (typeof products)[number],
+    quantity: number,
+    customerName: string
+  ) => ({
+    id: p.id,
+    name: p.name,
+    price: p.price,
+    category: p.category,
+    image: p.image,
+    likes: p.likes ?? 0,
+    rating: p.rating ?? 4.8,
+    reviews: [],
+    quantity,
+    selected: true,
+    customer_name: customerName,
+  })
+
+  return [
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(jersey, 2, "Ken Khoi")],
+      total: Number((jersey.price * 2).toFixed(2)),
+      status: "Delivered",
+      created_at: daysAgo(1),
+      status_updated_at: daysAgo(0),
+    },
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(sneakers, 1, "Brooklyn Simmons")],
+      total: Number(sneakers.price.toFixed(2)),
+      status: "Shipped",
+      carrier: "FedEx Priority",
+      tracking_number: "FDX-904821",
+      created_at: daysAgo(2),
+      status_updated_at: daysAgo(1),
+    },
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(dress, 1, "Savannah Nguyen")],
+      total: Number(dress.price.toFixed(2)),
+      status: "Delivered",
+      created_at: daysAgo(4),
+      status_updated_at: daysAgo(2),
+    },
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(sneakers, 2, "Robert Fox")],
+      total: Number((sneakers.price * 2).toFixed(2)),
+      status: "Processing",
+      created_at: daysAgo(5),
+      status_updated_at: daysAgo(4),
+    },
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(jersey, 1, "Jane Cooper")],
+      total: Number(jersey.price.toFixed(2)),
+      status: "Pending",
+      created_at: daysAgo(6),
+      status_updated_at: daysAgo(6),
+    },
+    {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      items: [makeItem(dress, 1, "Wade Warren")],
+      total: Number(dress.price.toFixed(2)),
+      status: "Delivered",
+      created_at: daysAgo(35),
+      status_updated_at: daysAgo(32),
+    },
+  ]
+}
+
+async function ensureDemoSellerSeedData(
+  admin: NonNullable<ReturnType<typeof createSupabaseAdminClient>>,
+  userId: string
+): Promise<void> {
+  const { data: existingProducts } = await admin
+    .from(PRODUCTS_TABLE)
+    .select("id, name, price, category, image, likes, rating")
+    .eq("user_id", userId)
+    .order("id", { ascending: true })
+
+  let starterProducts = (existingProducts ?? []) as Array<{
+    id: number
+    name: string
+    price: number
+    category: string
+    image: string
+    likes?: number
+    rating?: number
+  }>
+
+  if (starterProducts.length === 0) {
+    const { data: inserted } = await admin
+      .from(PRODUCTS_TABLE)
+      .insert(buildSellerStarterProducts(userId))
+      .select("id, name, price, category, image, likes, rating")
+    starterProducts = (inserted ?? []) as typeof starterProducts
+  }
+
+  const { data: existingOrders } = await admin
+    .from(ORDERS_TABLE)
+    .select("id")
+    .eq("user_id", userId)
+    .limit(1)
+
+  if (!existingOrders || existingOrders.length === 0) {
+    const starterOrders = buildSellerStarterOrders(userId, starterProducts)
+    if (starterOrders.length > 0) {
+      const res = await admin.from(ORDERS_TABLE).insert(starterOrders)
+      if (res.error && /carrier|tracking_number|status_updated_at/.test(res.error.message)) {
+        const minimal = starterOrders.map(({ id, user_id, items, total, status, created_at }) => ({
+          id,
+          user_id,
+          items,
+          total,
+          status,
+          created_at,
+        }))
+        await admin.from(ORDERS_TABLE).insert(minimal)
+      }
+    }
+  }
+}
+
 async function cleanupExpiredVisitorUsers(): Promise<void> {
   const admin = createSupabaseAdminClient()
   if (!admin) return
@@ -153,6 +302,10 @@ export async function ensureVisitorDemoUser(input: {
             ? meta.full_name.trim()
             : ""
 
+        if (input.role === "demo_seller") {
+          await ensureDemoSellerSeedData(admin, existing.user.id)
+        }
+
         if (cleanCustomName && cleanCustomName !== existingName) {
           const nextMeta = { ...meta, full_name: cleanCustomName }
           const { data: updated } = await admin.auth.admin.updateUserById(existing.user.id, {
@@ -198,7 +351,7 @@ export async function ensureVisitorDemoUser(input: {
     }
 
     if (input.role === "demo_seller") {
-      await admin.from(PRODUCTS_TABLE).insert(buildSellerStarterProducts(created.user.id))
+      await ensureDemoSellerSeedData(admin, created.user.id)
     }
 
     void cleanupExpiredVisitorUsers()

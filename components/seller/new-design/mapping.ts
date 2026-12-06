@@ -110,12 +110,22 @@ export interface OverviewStats {
   customers: number
 }
 
+function orderCustomerKey(o: Order): string {
+  const custom = (o.items?.[0] as { customer_name?: string } | undefined)?.customer_name?.trim()
+  return custom ? `name:${custom.toLowerCase()}` : o.user_id
+}
+
+function orderCustomerName(o: Order): string {
+  const custom = (o.items?.[0] as { customer_name?: string } | undefined)?.customer_name?.trim()
+  return custom || `Customer …${o.user_id.slice(-6)}`
+}
+
 export function buildOverviewStats(orders: Order[], productCount: number): OverviewStats {
   return {
     revenue: orders.reduce((sum, o) => sum + (Number(o.total) || 0), 0),
     orders: orders.length,
     products: productCount,
-    customers: new Set(orders.map((o) => o.user_id)).size,
+    customers: new Set(orders.map(orderCustomerKey)).size,
   }
 }
 
@@ -242,7 +252,7 @@ export function buildOverviewProps(orders: Order[], products: Product[]): Overvi
     .slice(0, 4)
     .map((o) => ({
       id: o.id,
-      customer: `Customer …${o.user_id.slice(-6)}`,
+      customer: orderCustomerName(o),
       product: o.items?.[0] ? `${o.items[0].name}${o.items.length > 1 ? ` (+${o.items.length - 1})` : ""}` : "—",
       amount: money(Number(o.total) || 0, 2),
       status: o.status,
@@ -340,26 +350,29 @@ export interface CustomerRow {
 }
 
 export function buildCustomerRows(orders: Order[]): CustomerRow[] {
-  const map = new Map<string, { orders: number; total: number; last: string }>()
+  const map = new Map<string, { name: string; userId: string; orders: number; total: number; last: string }>()
   for (const o of orders) {
-    const cur = map.get(o.user_id) ?? { orders: 0, total: 0, last: "" }
+    const key = orderCustomerKey(o)
+    const displayName = orderCustomerName(o)
+    const cur = map.get(key) ?? { name: displayName, userId: key.startsWith("name:") ? key : o.user_id, orders: 0, total: 0, last: "" }
     cur.orders += 1
     cur.total += Number(o.total) || 0
     if (String(o.created_at) > cur.last) cur.last = String(o.created_at)
-    map.set(o.user_id, cur)
+    map.set(key, cur)
   }
-  return [...map.entries()]
-    .map(([uid, v]) => ({
-      userId: uid,
-      name: `Customer …${uid.slice(-6)}`,
-      // Real identity is the admin-only profile lookup's job. This column
-      // stays a stable masked handle — it used to hold a summary string
-      // ("2 orders · last 3/12") that collided as a React key.
-      email: `Buyer account …${uid.slice(-6)}`,
-      orders: v.orders,
-      total: money(v.total, 2),
-      tier: v.total >= 1000 ? "Platinum VIP" : v.total >= 500 ? "Gold Member" : v.total >= 150 ? "Silver Member" : "Standard",
-      lastOrder: v.last ? new Date(v.last).toLocaleDateString() : "",
-    }))
+  return [...map.values()]
+    .map((v) => {
+      const slug = v.name.toLowerCase().replace(/[^a-z0-9]+/g, ".")
+      const isNamed = v.userId.startsWith("name:")
+      return {
+        userId: v.userId,
+        name: v.name,
+        email: isNamed ? `${slug}@store.demo` : `Buyer account …${v.userId.slice(-6)}`,
+        orders: v.orders,
+        total: money(v.total, 2),
+        tier: v.total >= 1000 ? "Platinum VIP" : v.total >= 500 ? "Gold Member" : v.total >= 150 ? "Silver Member" : "Standard",
+        lastOrder: v.last ? new Date(v.last).toLocaleDateString() : "",
+      }
+    })
     .sort((a, b) => b.orders - a.orders)
 }

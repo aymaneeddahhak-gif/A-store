@@ -162,6 +162,7 @@ export async function createProductAction(
     ...rest,
     ...sanitizeVariants(input),
     name: input.name.trim(),
+    image: input.image?.trim() || "/images/product/airpods.png",
     likes: 0,
     rating: 0,
     reviews: [],

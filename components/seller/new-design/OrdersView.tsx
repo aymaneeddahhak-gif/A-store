@@ -1,25 +1,17 @@
 "use client"
 
 import React, { useMemo, useState } from "react"
-import Image from "next/image"
+import type { Order, Product } from "@/lib/types"
+import { ORDER_STATUSES } from "@/lib/types"
+import type { SellerOrderInput } from "@/lib/actions/orders"
 import {
-  ShoppingBag,
-  Download,
-  Search,
-  Clock,
-  Truck,
-  CheckCircle2,
-  ChevronDown,
-  Copy,
-  Check,
-  LayoutGrid,
-  List,
-  SlidersHorizontal,
-} from "lucide-react"
-import type { Order } from "@/lib/types"
-import { TRACKING_REQUIRED_STATUSES, orderNextStatuses } from "@/lib/types"
-import { VectorAvatar, avatarVariantForEmail } from "@/components/avatars/role-avatar"
-import { orderStatusBadgeClass } from "@/components/orders/order-status"
+  CrudAvatar,
+  CrudDeleteModal,
+  CrudEditButton,
+  CrudModalShell,
+  CrudSectionHeader,
+  CrudViewModal,
+} from "./CrudPrimitives"
 
 /** Short display id — works for legacy ord_<ts>_<rand> and plain UUIDs. */
 export function shortOrderId(id: string) {
@@ -31,32 +23,7 @@ export function shortOrderId(id: string) {
 export interface OrderBuyer {
   name: string
   email: string
-}
-
-const STATUS_TABS = [
-  "All",
-  "Pending",
-  "Confirmed",
-  "Processing",
-  "Shipped",
-  "Delivered",
-  "Cancelled",
-]
-
-function pillClass(status: string) {
-  return orderStatusBadgeClass(status)
-}
-
-function formatDate(iso: string) {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })
+  avatar?: string
 }
 
 interface OrdersViewProps {
@@ -64,653 +31,668 @@ interface OrdersViewProps {
   orders: Order[]
   /** Real identities when the viewer may see them (admin), keyed by user id. */
   buyers?: Record<string, OrderBuyer>
-  /** Whether this viewer may move orders along the lifecycle. */
+  /** Store products for quick product selection in the Add/Edit modal. */
+  products?: Product[]
+  /** Whether this viewer may create, edit, or delete orders. */
   canManage: boolean
-  onStatusChange: (
-    orderId: string,
-    status: string,
-    shipment?: { carrier?: string; trackingNumber?: string }
-  ) => void
-  onShipmentSave: (orderId: string, carrier: string, trackingNumber: string) => void
+  onCreateOrder: (input: SellerOrderInput) => Promise<boolean>
+  onUpdateOrder: (orderId: string, input: SellerOrderInput) => Promise<boolean>
+  onDeleteOrder: (orderId: string) => Promise<boolean>
   onShowToast: (msg: string) => void
+}
+
+interface OrderRowView {
+  order: Order
+  shortId: string
+  customerName: string
+  customerAvatar?: string
+  productLabel: string
+  primaryProductName: string
+  qty: number
+  total: number
+  date: string
+}
+
+interface OrderFormState {
+  editId: string | null
+  code: string
+  date: string
+  customer: string
+  product: string
+  qty: string
+  total: string
+  status: string
+  carrier: string
+  trackingNumber: string
+}
+
+const EMPTY_FORM: OrderFormState = {
+  editId: null,
+  code: "",
+  date: "",
+  customer: "",
+  product: "",
+  qty: "1",
+  total: "",
+  status: "Pending",
+  carrier: "",
+  trackingNumber: "",
 }
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   isDarkMode = false,
   orders,
   buyers = {},
+  products = [],
   canManage,
-  onStatusChange,
-  onShipmentSave,
+  onCreateOrder,
+  onUpdateOrder,
+  onDeleteOrder,
   onShowToast,
 }) => {
-  const [statusFilter, setStatusFilter] = useState("All")
-  const [searchFilter, setSearchFilter] = useState("")
-  const [viewMode, setViewMode] = useState<"table" | "cards">("table")
-  const [shippingFor, setShippingFor] = useState<string | null>(null)
-  const [shipDraft, setShipDraft] = useState<{ carrier: string; tracking: string }>({
-    carrier: "",
-    tracking: "",
-  })
-  const [manualFor, setManualFor] = useState<string | null>(null)
-  const [manualDraft, setManualDraft] = useState<{ carrier: string; tracking: string }>({
-    carrier: "",
-    tracking: "",
-  })
-  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [form, setForm] = useState<OrderFormState>(EMPTY_FORM)
+  const [formError, setFormError] = useState("")
+  const [saving, setSaving] = useState(false)
 
-  const rows = useMemo(
+  const [viewOrder, setViewOrder] = useState<OrderRowView | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<OrderRowView | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const rows: OrderRowView[] = useMemo(
     () =>
       orders.map((order) => {
         const buyer = buyers[order.user_id]
+        const firstItem = order.items?.[0] as
+          | (Order["items"][number] & { customer_name?: string })
+          | undefined
+        const customName = firstItem?.customer_name?.trim()
+        const customerName =
+          customName || buyer?.name || `Customer …${order.user_id.slice(-6)}`
+        const primaryProductName = firstItem?.name ?? "—"
+        const extraCount = Math.max(0, (order.items?.length ?? 0) - 1)
+        const productLabel =
+          extraCount > 0
+            ? `${primaryProductName} (+${extraCount})`
+            : primaryProductName
+        const qty = Math.max(
+          1,
+          order.items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0)
+        )
+        const isoDate = String(order.created_at || "").slice(0, 10)
         return {
           order,
           shortId: shortOrderId(order.id),
-          placedAt: formatDate(order.created_at),
-          buyerName: buyer?.name ?? `Customer …${order.user_id.slice(-6)}`,
-          buyerEmail: buyer?.email ?? `Buyer account …${order.user_id.slice(-6)}`,
-          itemsCount: order.items.reduce((n, i) => n + (Number(i.quantity) || 1), 0),
-          thumbs: order.items.slice(0, 3).map((i) => i.image),
+          customerName,
+          customerAvatar: buyer?.avatar,
+          productLabel,
+          primaryProductName,
+          qty,
+          total: Number(order.total) || 0,
+          date: /^\d{4}-\d{2}-\d{2}$/.test(isoDate)
+            ? isoDate
+            : new Date().toISOString().slice(0, 10),
         }
       }),
     [orders, buyers]
   )
 
-  const filtered = rows.filter((row) => {
-    const matchesStatus = statusFilter === "All" || row.order.status === statusFilter
-    const q = searchFilter.toLowerCase()
-    const matchesSearch =
-      !q ||
-      row.order.id.toLowerCase().includes(q) ||
-      row.shortId.toLowerCase().includes(q) ||
-      row.buyerName.toLowerCase().includes(q) ||
-      row.buyerEmail.toLowerCase().includes(q) ||
-      String(row.order.carrier ?? "").toLowerCase().includes(q) ||
-      String(row.order.tracking_number ?? "").toLowerCase().includes(q) ||
-      row.order.items.some((i) => i.name.toLowerCase().includes(q))
-    return matchesStatus && matchesSearch
-  })
+  const activeOrderId =
+    selectedOrderId && rows.some((r) => r.order.id === selectedOrderId)
+      ? selectedOrderId
+      : rows[0]?.order.id ?? null
 
-  const totals = useMemo(() => {
-    const pending = orders.filter((o) => o.status === "Pending").length
-    const shipped = orders.filter((o) => o.status === "Shipped").length
-    const delivered = orders.filter((o) => o.status === "Delivered")
-    return {
-      count: orders.length,
-      pending,
-      shipped,
-      deliveredCount: delivered.length,
-      deliveredRevenue: delivered.reduce((s, o) => s + (Number(o.total) || 0), 0),
-      cancelled: orders.filter((o) => o.status === "Cancelled").length,
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter(
+      (r) =>
+        r.customerName.toLowerCase().includes(q) ||
+        r.shortId.toLowerCase().includes(q) ||
+        r.order.id.toLowerCase().includes(q) ||
+        r.productLabel.toLowerCase().includes(q) ||
+        r.order.status.toLowerCase().includes(q) ||
+        String(r.qty).includes(q) ||
+        r.total.toFixed(2).includes(q)
+    )
+  }, [rows, searchQuery])
+
+  const buyerOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const [id, b] of Object.entries(buyers)) {
+      if (b.name && !map.has(b.name.toLowerCase())) {
+        map.set(b.name.toLowerCase(), id)
+      }
     }
-  }, [orders])
-
-
-  const secondaryBtn = `h-10 px-4 rounded-xl border flex items-center gap-2 text-xs font-bold transition-all cursor-pointer active:scale-98 ${
-    isDarkMode
-      ? "bg-[#212427] border-gray-700 text-gray-200 hover:bg-[#98e4af] hover:text-gray-950 hover:border-[#98e4af]"
-      : "bg-white border-gray-300/80 text-gray-700 hover:bg-[#98e4af] hover:text-gray-950 hover:border-[#98e4af]"
-  }`
-
-  const inputClass = `w-full px-3 py-2 rounded-xl text-xs outline-none transition-all ${
-    isDarkMode
-      ? "bg-[#272a2e] text-gray-100 focus:ring-1 focus:ring-[#98e4af]"
-      : "bg-[#F3F4F6] text-gray-800 focus:bg-white focus:ring-1 focus:ring-[#98e4af]"
-  }`
-
-  /** Shipping needs a carrier + tracking number — capture them before the move. */
-  const startShipping = (order: Order) => {
-    setManualFor(null)
-    setShippingFor(order.id)
-    setShipDraft({ carrier: order.carrier ?? "", tracking: order.tracking_number ?? "" })
-  }
-
-  const confirmShipping = (order: Order) => {
-    const carrier = shipDraft.carrier.trim()
-    const tracking = shipDraft.tracking.trim()
-    if (!carrier || !tracking) {
-      onShowToast("Add both the carrier and the tracking number.")
-      return
+    for (const r of rows) {
+      if (r.customerName && !map.has(r.customerName.toLowerCase())) {
+        map.set(r.customerName.toLowerCase(), r.order.user_id)
+      }
     }
-    onStatusChange(order.id, "Shipped", { carrier, trackingNumber: tracking })
-    setShippingFor(null)
-  }
+    return Array.from(map.entries()).map(([, userId]) => {
+      const b = buyers[userId]
+      return {
+        userId,
+        name: b?.name ?? `Customer …${userId.slice(-6)}`,
+      }
+    })
+  }, [buyers, rows])
 
-  const openManual = (order: Order) => {
-    if (manualFor === order.id) {
-      setManualFor(null)
-      return
-    }
-    setShippingFor(null)
-    setManualFor(order.id)
-    setManualDraft({ carrier: order.carrier ?? "", tracking: order.tracking_number ?? "" })
-  }
-
-  const saveManual = (order: Order) => {
-    const carrier = manualDraft.carrier.trim()
-    const tracking = manualDraft.tracking.trim()
-    if (!carrier || !tracking) {
-      onShowToast("Add both the carrier and the tracking number.")
-      return
-    }
-    onShipmentSave(order.id, carrier, tracking)
-    setManualFor(null)
-  }
-
-  const handleStatusPick = (order: Order, next: string) => {
-    if (!next || next === order.status) return
-    if (TRACKING_REQUIRED_STATUSES.includes(next) && (!order.carrier || !order.tracking_number)) {
-      startShipping(order)
-      return
-    }
-    onStatusChange(order.id, next)
-  }
-
-  const copyTracking = async (order: Order) => {
-    const code = order.tracking_number ?? ""
-    if (!code) return
-    try {
-      await navigator.clipboard.writeText(code)
-    } catch {
-      // Clipboard unavailable (insecure origin) — the code is visible anyway.
-    }
-    setCopiedId(order.id)
-    window.setTimeout(() => setCopiedId(null), 1800)
-  }
-
-
-  const renderShippingForm = (order: Order) => (
-    <div
-      className={`w-full sm:w-64 p-3 rounded-2xl border space-y-2 text-left ${
-        isDarkMode ? "bg-[#272a2e] border-gray-700" : "bg-[#F9FAFB] border-gray-100"
-      }`}
-    >
-      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Shipment details</p>
-      <input
-        type="text"
-        value={shipDraft.carrier}
-        onChange={(e) => setShipDraft((d) => ({ ...d, carrier: e.target.value }))}
-        placeholder="Carrier (e.g. FedEx Priority)"
-        aria-label="Carrier"
-        className={inputClass}
-      />
-      <input
-        type="text"
-        value={shipDraft.tracking}
-        onChange={(e) => setShipDraft((d) => ({ ...d, tracking: e.target.value }))}
-        placeholder="Tracking number"
-        aria-label="Tracking number"
-        className={inputClass}
-      />
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => confirmShipping(order)}
-          className="flex-1 px-3 py-2 rounded-xl bg-[#98e4af] hover:bg-[#88deb3] text-gray-950 text-xs font-bold transition cursor-pointer active:scale-98"
-        >
-          Confirm shipment
-        </button>
-        <button
-          type="button"
-          onClick={() => setShippingFor(null)}
-          className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 transition cursor-pointer"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  )
-
-  const renderManualForm = (order: Order) => (
-    <div
-      className={`w-full sm:w-64 p-3 rounded-2xl border space-y-2 text-left ${
-        isDarkMode ? "bg-[#272a2e] border-gray-700" : "bg-[#F9FAFB] border-gray-100"
-      }`}
-    >
-      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Carrier & tracking</p>
-      <input
-        type="text"
-        value={manualDraft.carrier}
-        onChange={(e) => setManualDraft((d) => ({ ...d, carrier: e.target.value }))}
-        placeholder="Carrier"
-        aria-label="Carrier"
-        className={inputClass}
-      />
-      <input
-        type="text"
-        value={manualDraft.tracking}
-        onChange={(e) => setManualDraft((d) => ({ ...d, tracking: e.target.value }))}
-        placeholder="Tracking number"
-        aria-label="Tracking number"
-        className={inputClass}
-      />
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => saveManual(order)}
-          className="flex-1 px-3 py-2 rounded-xl bg-[#98e4af] hover:bg-[#88deb3] text-gray-950 text-xs font-bold transition cursor-pointer active:scale-98"
-        >
-          Save tracking
-        </button>
-        <button
-          type="button"
-          onClick={() => setManualFor(null)}
-          className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 transition cursor-pointer"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  )
-
-  const renderActions = (order: Order) => {
+  const openCreateModal = () => {
     if (!canManage) {
-      return <span className="text-[11px] text-gray-400">View only</span>
+      onShowToast("Restricted to the store team.")
+      return
     }
-    const nextOptions = orderNextStatuses(order.status)
-    return (
-      <div className="flex flex-col items-end gap-2">
-        <div className="flex items-center gap-2 justify-end">
-          {nextOptions.length > 0 ? (
-            <div className="relative">
+    setFormError("")
+    setForm({
+      editId: null,
+      code: "ORD-" + Math.floor(1000 + Math.random() * 8999),
+      date: new Date().toISOString().slice(0, 10),
+      customer: "",
+      product: "",
+      qty: "1",
+      total: "",
+      status: "Pending",
+      carrier: "",
+      trackingNumber: "",
+    })
+    setModalOpen(true)
+  }
+
+  const openEditModal = (row: OrderRowView) => {
+    if (!canManage) {
+      onShowToast("Restricted to the store team.")
+      return
+    }
+    setFormError("")
+    setForm({
+      editId: row.order.id,
+      code: row.shortId,
+      date: row.date,
+      customer: row.customerName,
+      product: row.primaryProductName === "—" ? "" : row.primaryProductName,
+      qty: String(row.qty),
+      total: row.total.toFixed(2),
+      status: row.order.status,
+      carrier: row.order.carrier ?? "",
+      trackingNumber: row.order.tracking_number ?? "",
+    })
+    setModalOpen(true)
+  }
+
+  const handleProductChange = (nextProduct: string) => {
+    setForm((prev) => {
+      const matched = products.find(
+        (p) => p.name.trim().toLowerCase() === nextProduct.trim().toLowerCase()
+      )
+      if (!prev.editId && matched) {
+        const qtyNum = Math.max(1, Number(prev.qty) || 1)
+        return {
+          ...prev,
+          product: nextProduct,
+          total: (matched.price * qtyNum).toFixed(2),
+        }
+      }
+      return { ...prev, product: nextProduct }
+    })
+  }
+
+  const handleQtyChange = (nextQty: string) => {
+    setForm((prev) => {
+      const matched = products.find(
+        (p) => p.name.trim().toLowerCase() === prev.product.trim().toLowerCase()
+      )
+      if (!prev.editId && matched) {
+        const qtyNum = Math.max(1, Number(nextQty) || 1)
+        return {
+          ...prev,
+          qty: nextQty,
+          total: (matched.price * qtyNum).toFixed(2),
+        }
+      }
+      return { ...prev, qty: nextQty }
+    })
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFormError("")
+
+    const customerName = form.customer.trim()
+    const productName = form.product.trim()
+    const qty = Number(form.qty)
+    const total = Number(form.total)
+
+    if (
+      !customerName ||
+      !productName ||
+      !Number.isFinite(qty) ||
+      qty < 1 ||
+      !Number.isFinite(total) ||
+      total < 0
+    ) {
+      setFormError(
+        "Please complete all order fields with valid quantity and total."
+      )
+      return
+    }
+
+    const matchedBuyer = buyerOptions.find(
+      (b) => b.name.trim().toLowerCase() === customerName.toLowerCase()
+    )
+    const matchedProduct = products.find(
+      (p) => p.name.trim().toLowerCase() === productName.toLowerCase()
+    )
+
+    const payload: SellerOrderInput = {
+      userId: matchedBuyer?.userId,
+      customerName,
+      productName,
+      productId: matchedProduct?.id,
+      qty: Math.floor(qty),
+      total,
+      status: form.status,
+      date: form.date,
+      carrier: form.carrier.trim() || undefined,
+      trackingNumber: form.trackingNumber.trim() || undefined,
+    }
+
+    setSaving(true)
+    const ok = form.editId
+      ? await onUpdateOrder(form.editId, payload)
+      : await onCreateOrder(payload)
+    setSaving(false)
+
+    if (ok) {
+      setModalOpen(false)
+    }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    const ok = await onDeleteOrder(deleteTarget.order.id)
+    setDeleting(false)
+    if (ok) {
+      if (selectedOrderId === deleteTarget.order.id) {
+        setSelectedOrderId(null)
+      }
+      setDeleteTarget(null)
+    }
+  }
+
+  const inputClass = `w-full px-3 py-2 text-[13px] border rounded-md focus:border-[#43d182] outline-none ${
+    isDarkMode
+      ? "bg-[#272a2e] border-gray-700 text-gray-100"
+      : "bg-white border-gray-200 text-gray-800"
+  }`
+
+  return (
+    <div
+      id="orders-console"
+      className={`rounded-xl p-4 sm:p-6 ${
+        isDarkMode ? "bg-[#1e2022]" : "bg-white"
+      }`}
+    >
+      <section aria-label="Orders">
+        <CrudSectionHeader
+          title="Orders"
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          onAdd={openCreateModal}
+          isDarkMode={isDarkMode}
+        />
+
+        <div className="w-full overflow-x-auto table-scroll">
+          <table className="w-full border-collapse min-w-[860px]">
+            <thead>
+              <tr className="text-left text-[11px] font-medium text-[#9ca3af] uppercase tracking-wider">
+                <th className="py-2 pl-4 pr-3 font-medium w-[21%]">Customer</th>
+                <th className="py-2 px-3 font-medium w-[13%]">Order ID</th>
+                <th className="py-2 px-3 font-medium w-[20%]">Product</th>
+                <th className="py-2 px-3 font-medium w-[7%]">Qty</th>
+                <th className="py-2 px-3 font-medium w-[10%]">Total</th>
+                <th className="py-2 px-3 font-medium w-[12%]">Status</th>
+                <th className="py-2 pl-2 pr-4 font-medium w-[17%] min-w-[140px] text-right">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr className={isDarkMode ? "bg-[#25282c]" : "bg-[#f4f9f6]"}>
+                  <td
+                    colSpan={7}
+                    className="py-8 text-center text-[13px] text-gray-400"
+                  >
+                    No orders found.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((row, idx) => {
+                  const isActive = row.order.id === activeOrderId
+                  const rowBg = isActive
+                    ? "bg-[#43d182] text-white"
+                    : idx % 2 === 0
+                      ? isDarkMode
+                        ? "bg-[#25282c] text-gray-200 hover:bg-[#2c3035]"
+                        : "bg-[#f4f9f6] text-[#4b5563] hover:bg-[#eaf6ef]"
+                      : isDarkMode
+                        ? "bg-[#1e2022] text-gray-200 hover:bg-[#25282c]"
+                        : "bg-white text-[#4b5563] hover:bg-[#f4f9f6]"
+
+                  return (
+                    <tr
+                      key={row.order.id}
+                      onClick={() => setSelectedOrderId(row.order.id)}
+                      onDoubleClick={() => setViewOrder(row)}
+                      className={`${rowBg} transition-colors duration-150 cursor-pointer text-[13px]`}
+                    >
+                      <td className="py-2.5 pl-4 pr-3">
+                        <div className="flex items-center gap-3.5">
+                          <CrudAvatar
+                            src={row.customerAvatar}
+                            name={row.customerName}
+                          />
+                          <span className="truncate">{row.customerName}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.shortId}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.productLabel}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.qty}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        ${row.total.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.order.status}
+                      </td>
+                      <td className="py-2.5 pl-2 pr-4 text-right">
+                        <div className="flex items-center justify-end">
+                          <CrudEditButton
+                            ariaLabel={`Edit order ${row.shortId}`}
+                            onClick={() => openEditModal(row)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Order Create / Edit Modal */}
+      <CrudModalShell
+        open={modalOpen}
+        title={form.editId ? "Edit Order" : "Add Order"}
+        maxWidth="max-w-md"
+        isDarkMode={isDarkMode}
+        onClose={() => setModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" noValidate>
+          {formError && (
+            <div className="text-[12px] text-red-600 border border-red-200 bg-white px-3 py-2 rounded-md">
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">
+                Order ID
+              </label>
+              <input
+                type="text"
+                value={form.code}
+                readOnly
+                className={`${inputClass} opacity-75`}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">
+                Date
+              </label>
+              <input
+                type="date"
+                value={form.date}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, date: e.target.value }))
+                }
+                required
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[12px] text-gray-500 mb-1">
+              Customer
+            </label>
+            <input
+              list="sellerOrderCustomerOptions"
+              type="text"
+              value={form.customer}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, customer: e.target.value }))
+              }
+              required
+              autoFocus
+              className={inputClass}
+            />
+            <datalist id="sellerOrderCustomerOptions">
+              {buyerOptions.map((b) => (
+                <option key={b.userId} value={b.name} />
+              ))}
+            </datalist>
+          </div>
+
+          <div>
+            <label className="block text-[12px] text-gray-500 mb-1">
+              Product
+            </label>
+            <input
+              list="sellerOrderProductOptions"
+              type="text"
+              value={form.product}
+              onChange={(e) => handleProductChange(e.target.value)}
+              required
+              className={inputClass}
+            />
+            <datalist id="sellerOrderProductOptions">
+              {products.map((p) => (
+                <option key={p.id} value={p.name} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">
+                Qty
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={form.qty}
+                onChange={(e) => handleQtyChange(e.target.value)}
+                required
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">
+                Total ($)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                value={form.total}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, total: e.target.value }))
+                }
+                required
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">
+                Status
+              </label>
               <select
-                value=""
-                onChange={(e) => handleStatusPick(order, e.target.value)}
-                aria-label={`Change the status of order ${shortOrderId(order.id)}`}
-                className={`appearance-none pl-3 pr-7 py-1.5 rounded-[4px] text-[10px] font-bold uppercase tracking-wider cursor-pointer outline-none ${pillClass(
-                  order.status
-                )}`}
+                value={form.status}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, status: e.target.value }))
+                }
+                className={inputClass}
               >
-                <option value="">Change status…</option>
-                {nextOptions.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+                {ORDER_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none opacity-60" />
             </div>
-          ) : (
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-              {order.status === "Cancelled" ? "Closed" : "Completed"}
-            </span>
+          </div>
+
+          {(form.status === "Shipped" ||
+            form.carrier.length > 0 ||
+            form.trackingNumber.length > 0) && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[12px] text-gray-500 mb-1">
+                  Carrier
+                </label>
+                <input
+                  type="text"
+                  value={form.carrier}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, carrier: e.target.value }))
+                  }
+                  placeholder="e.g. FedEx"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] text-gray-500 mb-1">
+                  Tracking Number
+                </label>
+                <input
+                  type="text"
+                  value={form.trackingNumber}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      trackingNumber: e.target.value,
+                    }))
+                  }
+                  placeholder="Tracking code"
+                  className={inputClass}
+                />
+              </div>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => openManual(order)}
-            title="Edit carrier and tracking number"
-            aria-label={`Edit the shipment for order ${shortOrderId(order.id)}`}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition cursor-pointer"
-          >
-            <Truck className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        {shippingFor === order.id && renderShippingForm(order)}
-        {manualFor === order.id && renderManualForm(order)}
-      </div>
-    )
-  }
 
-  return (
-    <div id="orders-console" className="space-y-6">
-      <div id="orders-header-bar" className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`w-7 h-7 rounded-xl flex items-center justify-center ${
-                isDarkMode ? "bg-[#272a2e] text-[#98e4af]" : "bg-[#98e4af]/20 text-gray-900"
-              }`}
-            >
-              <ShoppingBag className="w-4 h-4 stroke-[2.4]" />
-            </div>
-            <h2
-              className={`text-[22px] font-bold tracking-tight ${
-                isDarkMode ? "text-white" : "text-gray-900"
-              }`}
-            >
-              Orders Console
-            </h2>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() =>
-              onShowToast(
-                `Exported ${filtered.length} order${filtered.length === 1 ? "" : "s"} to CSV (demo).`
-              )
-            }
-            className={secondaryBtn}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Orders</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: "Total Orders", value: String(totals.count), note: `${totals.cancelled} cancelled`, Icon: ShoppingBag, tint: "text-gray-400" },
-          { label: "Awaiting Confirmation", value: String(totals.pending), note: "Needs store action", Icon: Clock, tint: "text-amber-500" },
-          { label: "In Transit", value: String(totals.shipped), note: "With the carrier", Icon: Truck, tint: "text-violet-500" },
-          { label: "Delivered Revenue", value: `$${totals.deliveredRevenue.toFixed(2)}`, note: `${totals.deliveredCount} delivered`, Icon: CheckCircle2, tint: "text-emerald-500" },
-        ].map(({ label, value, note, Icon, tint }) => (
-          <div
-            key={label}
-            className={`p-4 rounded-2xl border ${
-              isDarkMode
-                ? "bg-[#1e2022] border-gray-800"
-                : "bg-white border-gray-100 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs text-gray-400 mb-1">
-              <span>{label}</span>
-              <Icon className={`w-4 h-4 ${tint}`} />
-            </div>
-            <p className={`text-2xl font-extrabold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
-              {value}
-            </p>
-            <p className="text-[11px] text-gray-400 mt-1">{note}</p>
-          </div>
-        ))}
-      </div>
-
-      <div
-        className={`p-4 sm:p-5 rounded-[22px] border flex flex-col gap-3.5 transition-all ${
-          isDarkMode
-            ? "bg-[#1e2022] border-gray-800 shadow-sm"
-            : "bg-white border-gray-100/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
-        }`}
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-              <SlidersHorizontal className="w-3 h-3" />
-              <span>Status Filter</span>
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-              {STATUS_TABS.map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap active:scale-98 ${
-                    statusFilter === st
-                      ? "bg-[#98e4af] text-gray-950 font-bold shadow-2xs"
-                      : isDarkMode
-                      ? "bg-[#272a2e] text-gray-300 hover:bg-[#32363b]"
-                      : "bg-[#F3F4F6] text-gray-700 hover:bg-gray-200"
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1 sm:w-72">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search order id, buyer, product, tracking..."
-                className={`w-full pl-9 pr-4 py-2 rounded-xl text-xs outline-none transition-all ${
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {form.editId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = rows.find((r) => r.order.id === form.editId)
+                  setModalOpen(false)
+                  if (target) setDeleteTarget(target)
+                }}
+                className="px-3.5 py-2 text-[13px] font-medium text-red-500 hover:text-red-600 rounded-md transition cursor-pointer"
+              >
+                Delete
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex justify-end gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className={`px-4 py-2 text-[13px] rounded-md transition cursor-pointer ${
                   isDarkMode
-                    ? "bg-[#272a2e] text-gray-100 focus:ring-1 focus:ring-[#98e4af]"
-                    : "bg-[#F3F4F6] text-gray-800 focus:bg-white focus:ring-1 focus:ring-[#98e4af]"
-                }`}
-              />
-            </div>
-
-            <div className="flex items-center gap-1 border border-gray-200 dark:border-gray-700 rounded-xl p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                title="Table view"
-                aria-label="Table view"
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  viewMode === "table" ? "bg-[#98e4af] text-gray-950" : "text-gray-400 hover:text-gray-600"
+                    ? "text-gray-200 bg-[#272a2e] hover:bg-[#32363b]"
+                    : "text-gray-600 bg-gray-100 hover:bg-gray-200"
                 }`}
               >
-                <List className="w-4 h-4" />
+                Cancel
               </button>
               <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                title="Card view"
-                aria-label="Card view"
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  viewMode === "cards" ? "bg-[#98e4af] text-gray-950" : "text-gray-400 hover:text-gray-600"
-                }`}
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-[13px] font-medium text-white bg-[#43d182] hover:bg-[#38be73] rounded-md transition cursor-pointer disabled:opacity-50"
               >
-                <LayoutGrid className="w-4 h-4" />
+                {saving ? "Saving..." : "Save"}
               </button>
             </div>
           </div>
-        </div>
+        </form>
+      </CrudModalShell>
 
-        <div className="pt-2 border-t border-gray-100 dark:border-gray-800/80 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mr-1">
-            Showing:
-          </span>
-          <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-            {filtered.length} of {rows.length} orders
-          </span>
-          {(statusFilter !== "All" || searchFilter) && (
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter("All")
-                setSearchFilter("")
-              }}
-              className="text-[11px] font-semibold text-gray-400 hover:text-rose-500 ml-auto cursor-pointer transition"
-            >
-              Reset Filters
-            </button>
-          )}
-        </div>
-      </div>
+      {/* View Details Modal (double-click row) */}
+      <CrudViewModal
+        open={Boolean(viewOrder)}
+        title="Order Details"
+        isDarkMode={isDarkMode}
+        rows={
+          viewOrder
+            ? [
+                { label: "Order ID", value: viewOrder.shortId, bold: true },
+                { label: "Customer", value: viewOrder.customerName },
+                { label: "Product", value: viewOrder.productLabel },
+                { label: "Qty", value: String(viewOrder.qty) },
+                { label: "Total", value: `$${viewOrder.total.toFixed(2)}` },
+                { label: "Status", value: viewOrder.order.status },
+                { label: "Date", value: viewOrder.date || "—" },
+                ...(viewOrder.order.carrier
+                  ? [{ label: "Carrier", value: viewOrder.order.carrier }]
+                  : []),
+                ...(viewOrder.order.tracking_number
+                  ? [
+                      {
+                        label: "Tracking",
+                        value: viewOrder.order.tracking_number,
+                      },
+                    ]
+                  : []),
+              ]
+            : []
+        }
+        onEdit={() => {
+          const target = viewOrder
+          setViewOrder(null)
+          if (target) openEditModal(target)
+        }}
+        onClose={() => setViewOrder(null)}
+      />
 
-      {filtered.length === 0 ? (
-        <div
-          className={`p-12 text-center rounded-[22px] border ${
-            isDarkMode ? "bg-[#1e2022] border-gray-800" : "bg-white border-gray-100"
-          }`}
-        >
-          <ShoppingBag className="w-10 h-10 text-gray-400 mx-auto mb-3 stroke-[1.5]" />
-          <h3 className={`text-base font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
-            No orders match these filters
-          </h3>
-          <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
-            Try another status or search term — new orders land here the moment a customer checks
-            out.
-          </p>
-        </div>
-      ) : viewMode === "table" ? (
-        <div
-          className={`rounded-[22px] border overflow-hidden transition-all ${
-            isDarkMode
-              ? "bg-[#1e2022] border-gray-800 shadow-sm"
-              : "bg-white border-gray-100/90 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
-          }`}
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 dark:border-gray-800 text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-                  <th className="py-3.5 px-4">Order</th>
-                  <th className="py-3.5 px-4">Buyer</th>
-                  <th className="py-3.5 px-4">Items</th>
-                  <th className="py-3.5 px-4">Total</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Fulfilment</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-xs">
-                {filtered.map((row) => (
-                  <tr
-                    key={row.order.id}
-                    className="hover:bg-gray-50/60 dark:hover:bg-[#25282c] transition-colors align-top"
-                  >
-                    <td className="py-3 px-4">
-                      <p className={`font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
-                        #{row.shortId}
-                      </p>
-                      <p className="text-[11px] text-gray-400">{row.placedAt}</p>
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <VectorAvatar
-                          variant={avatarVariantForEmail(row.buyerEmail)}
-                          sizeClass="w-9 h-9"
-                        />
-                        <div className="min-w-0">
-                          <p
-                            className={`font-bold truncate ${
-                              isDarkMode ? "text-white" : "text-gray-900"
-                            }`}
-                          >
-                            {row.buyerName}
-                          </p>
-                          <p className="text-[11px] text-gray-400 truncate">{row.buyerEmail}</p>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <div className="flex items-center -space-x-2">
-                          {row.thumbs.map((src, i) => (
-                            <span
-                              key={`${row.order.id}-thumb-${i}`}
-                              className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 border border-white dark:border-gray-800 overflow-hidden inline-flex"
-                            >
-                              <Image src={src} alt="" width={28} height={28} unoptimized className="w-full h-full object-cover" />
-                            </span>
-                          ))}
-                        </div>
-                        <span className="text-[11px] text-gray-400">
-                          {row.itemsCount} item{row.itemsCount === 1 ? "" : "s"}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-4 font-extrabold text-emerald-600 dark:text-[#98e4af]">
-                      ${row.order.total.toFixed(2)}
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <span
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-md inline-block ${pillClass(
-                          row.order.status
-                        )}`}
-                      >
-                        {row.order.status}
-                      </span>
-                      {row.order.carrier && (
-                        <p className="text-[11px] text-gray-400 mt-1">{row.order.carrier}</p>
-                      )}
-                      {row.order.tracking_number && (
-                        <div className="flex items-center gap-1.5 mt-1 text-[11px] text-gray-400">
-                          <span className="font-mono">{row.order.tracking_number}</span>
-                          <button
-                            type="button"
-                            onClick={() => void copyTracking(row.order)}
-                            aria-label={`Copy the tracking number of order ${row.shortId}`}
-                            className="cursor-pointer hover:text-gray-700 dark:hover:text-gray-200"
-                          >
-                            {copiedId === row.order.id ? (
-                              <Check className="w-3 h-3" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-4 text-right">{renderActions(row.order)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {filtered.map((row) => (
-            <div
-              key={row.order.id}
-              className={`p-4 rounded-[22px] border transition-all ${
-                isDarkMode
-                  ? "bg-[#1e2022] border-gray-800 hover:border-gray-700"
-                  : "bg-white border-gray-100/90 hover:border-gray-200 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className={`font-bold ${isDarkMode ? "text-white" : "text-gray-900"}`}>
-                    #{row.shortId}
-                  </p>
-                  <p className="text-[11px] text-gray-400">{row.placedAt}</p>
-                </div>
-                <span
-                  className={`text-[10px] font-bold px-2.5 py-1 rounded-md ${pillClass(
-                    row.order.status
-                  )}`}
-                >
-                  {row.order.status}
-                </span>
-              </div>
-
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex items-center -space-x-2">
-                  {row.thumbs.map((src, i) => (
-                    <span
-                      key={`${row.order.id}-card-thumb-${i}`}
-                      className="w-9 h-9 rounded-xl bg-gray-100 dark:bg-gray-800 border border-white dark:border-gray-800 overflow-hidden inline-flex"
-                    >
-                      <Image src={src} alt="" width={36} height={36} unoptimized className="w-full h-full object-cover" />
-                    </span>
-                  ))}
-                </div>
-                <div className="min-w-0">
-                  <p
-                    className={`text-xs font-bold truncate ${
-                      isDarkMode ? "text-white" : "text-gray-900"
-                    }`}
-                  >
-                    {row.buyerName}
-                  </p>
-                  <p className="text-[11px] text-gray-400 truncate">{row.buyerEmail}</p>
-                </div>
-              </div>
-
-              {row.order.tracking_number && (
-                <p className="mt-2.5 text-[11px] text-gray-400 font-mono truncate">
-                  {row.order.carrier ? `${row.order.carrier} · ` : ""}
-                  {row.order.tracking_number}
-                </p>
-              )}
-
-              <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between">
-                <span className="text-[11px] text-gray-400">
-                  {row.itemsCount} item{row.itemsCount === 1 ? "" : "s"}
-                </span>
-                <span className="text-base font-extrabold text-emerald-600 dark:text-[#98e4af]">
-                  ${row.order.total.toFixed(2)}
-                </span>
-              </div>
-
-              <div className="mt-3">{renderActions(row.order)}</div>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Delete Confirmation Modal */}
+      <CrudDeleteModal
+        open={Boolean(deleteTarget)}
+        message={
+          deleteTarget
+            ? `Are you sure you want to delete order "${deleteTarget.shortId}" for ${deleteTarget.customerName}?`
+            : ""
+        }
+        busy={deleting}
+        isDarkMode={isDarkMode}
+        onConfirm={() => void handleConfirmDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }

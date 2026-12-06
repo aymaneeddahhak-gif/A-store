@@ -3,12 +3,14 @@
 import { useNotifications } from "@/contexts/providers/notifications-context"
 import { X, Check, Trash2, Bell } from "lucide-react"
 import { useEffect, useRef } from "react"
+import { useRouter } from "next/navigation"
 import {
   NotificationCard,
   STYLE_FOR_TYPE,
 } from "@/components/notifications/notification-card"
 
 export function NotificationPanel() {
+    const router = useRouter()
     const {
         notifications,
         isNotificationOpen,
@@ -118,19 +120,33 @@ export function NotificationPanel() {
                 ) : (
                     notifications.map((notif, i) => {
                         const style = STYLE_FOR_TYPE[notif.type] ?? STYLE_FOR_TYPE.system
+                        const isOrderNotif =
+                            notif.type === "order" ||
+                            notif.type === "shipping" ||
+                            /order/i.test(notif.title) ||
+                            /order/i.test(notif.message)
+
+                        const handleSelect = () => {
+                            if (!notif.read) markAsRead(notif.id)
+                            if (isOrderNotif) {
+                                if (isNotificationOpen) toggleNotifications()
+                                router.push("/profile?tab=orders")
+                            }
+                        }
+
                         return (
                         <div
                             key={notif.id}
-                            onClick={() => !notif.read && markAsRead(notif.id)}
+                            onClick={handleSelect}
                             onKeyDown={(e) => {
-                                if (!notif.read && (e.key === "Enter" || e.key === " ")) {
+                                if (e.key === "Enter" || e.key === " ") {
                                     e.preventDefault()
-                                    markAsRead(notif.id)
+                                    handleSelect()
                                 }
                             }}
-                            role={notif.read ? undefined : "button"}
-                            tabIndex={notif.read ? undefined : 0}
-                            aria-label={notif.read ? undefined : `Mark "${notif.title}" as read`}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={isOrderNotif ? `${notif.title} — view orders` : notif.title}
                             className={`
                                 relative px-3 py-2.5 cursor-pointer
                                 transition-all duration-200 hover:bg-[var(--glass-bg)]

@@ -126,7 +126,10 @@ export function NotificationCard({
             {onClose && (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onClose()
+                }}
                 aria-label="Dismiss notification"
                 className="cursor-pointer shrink-0 text-black/35 dark:text-white/40 hover:text-black/75 dark:hover:text-white/80 transition-colors"
               >

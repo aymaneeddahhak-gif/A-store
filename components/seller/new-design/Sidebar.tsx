@@ -18,21 +18,29 @@ interface SidebarProps {
   isDarkMode: boolean;
 }
 
+export const SELLER_MENU_ITEMS = [
+  { id: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'Products', label: 'Products', icon: Package },
+  { id: 'Offers', label: 'Offers', icon: BadgePercent },
+  { id: 'Orders', label: 'Orders', icon: ShoppingBag },
+  { id: 'Customer', label: 'Customer', icon: Users },
+  { id: 'Newsletter', label: 'Newsletter', icon: Mail },
+  { id: 'Settings', label: 'Settings', icon: Sliders },
+] as const;
+
+export function isSellerMenuItemActive(activeTab: string, itemId: string) {
+  return (
+    activeTab === itemId ||
+    (activeTab === 'Overview' && itemId === 'Dashboard') ||
+    (activeTab === 'Product' && itemId === 'Products')
+  );
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onTabChange,
   isDarkMode,
 }) => {
-  const menuItems = [
-    { id: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'Products', label: 'Products', icon: Package },
-    { id: 'Offers', label: 'Offers', icon: BadgePercent },
-    { id: 'Orders', label: 'Orders', icon: ShoppingBag },
-    { id: 'Customer', label: 'Customer', icon: Users },
-    { id: 'Newsletter', label: 'Newsletter', icon: Mail },
-    { id: 'Settings', label: 'Settings', icon: Sliders },
-  ];
-
   return (
     <aside
       id="sidebar-navigation"
@@ -44,12 +52,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       <div className="space-y-4">
         <nav className="space-y-1" aria-label="Main Navigation">
-          {menuItems.map((item) => {
+          {SELLER_MENU_ITEMS.map((item) => {
             const IconComp = item.icon;
-            const isActive =
-              activeTab === item.id ||
-              (activeTab === 'Overview' && item.id === 'Dashboard') ||
-              (activeTab === 'Product' && item.id === 'Products');
+            const isActive = isSellerMenuItemActive(activeTab, item.id);
 
             return (
               <button

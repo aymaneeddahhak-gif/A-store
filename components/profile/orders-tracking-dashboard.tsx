@@ -315,15 +315,15 @@ export default function OrdersTrackingDashboard({ orders }: { orders: Order[] })
                       <span className="text-gray-400 text-[11px]">
                         Carrier: {order.carrierName} • {itemsCount} item{itemsCount === 1 ? '' : 's'}
                       </span>
-                      <button
-                        type="button"
-                        className={`font-semibold flex items-center gap-1 text-[11.5px] cursor-pointer ${
-                          isSelected ? 'text-[#eb483f]' : 'text-gray-600 hover:text-[#eb483f]'
-                        }`}
-                      >
-                        <span>{isSelected ? 'Currently Viewing' : 'View Tracking'}</span>
-                        <ChevronRight className="w-3.5 h-3.5 stroke-[2]" />
-                      </button>
+                      {!isSelected && (
+                        <button
+                          type="button"
+                          className="font-semibold flex items-center gap-1 text-[11.5px] cursor-pointer text-gray-600 hover:text-[#eb483f]"
+                        >
+                          <span>View Tracking</span>
+                          <ChevronRight className="w-3.5 h-3.5 stroke-[2]" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

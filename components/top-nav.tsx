@@ -25,6 +25,12 @@ import { MobileNav } from "@/components/mobile-nav"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { UserAvatar } from "@/components/avatars/role-avatar"
 import { NotificationPanel } from "@/components/notification-panel"
+import { useSellerNav } from "@/contexts/providers/seller-nav-context"
+import { isSellerEmail } from "@/lib/seller"
+import {
+  SELLER_MENU_ITEMS,
+  isSellerMenuItemActive,
+} from "@/components/seller/new-design/Sidebar"
 
 export function TopNav() {
   const router = useRouter()
@@ -40,6 +46,9 @@ export function TopNav() {
   const { cart, toggleCart } = useCart()
   const { searchQuery, setSearchQuery } = useCatalog()
   const { toggleNotifications, unreadCount, isNotificationOpen } = useNotifications()
+  const { sellerTab, setSellerTab } = useSellerNav()
+  const showSellerTopBar =
+    pathname === "/seller" && Boolean(user && isSellerEmail(user.email))
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
 
@@ -111,8 +120,8 @@ export function TopNav() {
           </div>
 
           {/* Centered Floating Navigation Capsule */}
-          <div className="pointer-events-auto fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-[95] max-w-[calc(100vw-24px)]">
-            <div className="flex items-center gap-1 sm:gap-2 rounded-full bg-white/98 dark:bg-[#15181e]/98 border border-gray-200/80 dark:border-white/10 shadow-[0_12px_36px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.55)] px-3 sm:px-4 py-1.5 sm:py-2">
+          <div className="pointer-events-auto fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-[95] max-w-[calc(100vw-24px)] flex flex-col items-center gap-2">
+            <div className="relative z-20 flex items-center gap-1 sm:gap-2 rounded-full bg-white/98 dark:bg-[#15181e]/98 border border-gray-200/80 dark:border-white/10 shadow-[0_12px_36px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.55)] px-3 sm:px-4 py-1.5 sm:py-2">
               {/* 1. Home Icon Link */}
               <Link
                 href="/"
@@ -308,7 +317,7 @@ export function TopNav() {
                               router.push("/")
                               router.refresh()
                             }}
-                            className="px-4 py-3 text-sm text-[var(--toast-error)] hover:bg-[var(--glass-bg)] font-medium text-left border-t border-[var(--border-color)] flex items-center gap-2 w-full cursor-pointer transition-colors"
+                            className="px-4 py-3 text-sm text-[var(--toast-error)] hover:opacity-80 font-medium text-left border-t border-[var(--border-color)] flex items-center gap-2 w-full cursor-pointer transition-opacity"
                           >
                             <LogOut size={14} aria-hidden /> Log out
                           </button>
@@ -339,6 +348,38 @@ export function TopNav() {
                 <Menu size={19} />
               </button>
             </div>
+
+            {showSellerTopBar && (
+              <div
+                role="navigation"
+                aria-label="Seller dashboard navigation"
+                className="relative z-10 max-w-[calc(100vw-24px)] overflow-x-auto flex items-center gap-1 rounded-full bg-white/98 dark:bg-[#15181e]/98 border border-gray-200/80 dark:border-white/10 shadow-[0_12px_36px_-6px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.55)] px-2 py-1.5"
+              >
+                {SELLER_MENU_ITEMS.map((item) => {
+                  const IconComp = item.icon
+                  const isActive = isSellerMenuItemActive(sellerTab, item.id)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSellerTab(item.id)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                        isActive
+                          ? "bg-[#98e4af] text-gray-950 font-bold shadow-xs"
+                          : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                      }`}
+                    >
+                      <IconComp
+                        className={`w-4 h-4 stroke-[1.8] ${
+                          isActive ? "text-gray-950 stroke-[2.2]" : ""
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </div>
       </nav>

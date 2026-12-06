@@ -11,7 +11,7 @@ import {
 } from "@/lib/queries/products"
 import { validatePromo } from "@/lib/actions/promos"
 import { isAdminEmail } from "@/lib/admin"
-import { isUuid } from "@/lib/demo-seller-server"
+import { isDemoVisitorEmail, isUuid } from "@/lib/demo-seller-server"
 import { logAudit } from "@/lib/actions/audit"
 import {
   ORDER_STATUSES,
@@ -413,8 +413,275 @@ export async function fetchAllOrdersAction(): Promise<ActionResult<Order[]>> {
       return fail("Restricted to the store team.")
     }
 
+    if (isDemoVisitorEmail(auth.user.email) && !isAdminEmail(auth.user.email)) {
+      return ok(await listOrdersForUser(auth.user.id))
+    }
+
     return ok(await listAllOrders())
   } catch {
     return fail("Could not load orders from Supabase.")
+  }
+}
+
+export interface SellerOrderInput {
+  userId?: string
+  customerName: string
+  productName: string
+  productId?: number
+  qty: number
+  total: number
+  status: string
+  date?: string
+  carrier?: string
+  trackingNumber?: string
+}
+
+export async function createSellerOrderAction(
+  input: SellerOrderInput
+): Promise<ActionResult<Order>> {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth?.user || !isSellerEmail(auth.user.email)) {
+      return fail("Restricted to the store team.")
+    }
+
+    const customerName = input.customerName.trim()
+    const productName = input.productName.trim()
+    const qty = Math.floor(Number(input.qty) || 0)
+    const total = Number(input.total)
+    const status = input.status.trim()
+
+    if (!customerName || !productName || qty < 1 || !Number.isFinite(total) || total < 0) {
+      return fail("Please complete all order fields with valid quantity and total.")
+    }
+    if (!ORDER_STATUSES.includes(status as (typeof ORDER_STATUSES)[number])) {
+      return fail("Unknown order status.")
+    }
+
+    const products = await listStoreProducts()
+    const matchedProduct =
+      (input.productId ? products.find((p) => p.id === input.productId) : undefined) ??
+      products.find((p) => p.name.trim().toLowerCase() === productName.toLowerCase())
+
+    const unitPrice = qty > 0 ? Number((total / qty).toFixed(2)) : total
+    const itemSnapshot = {
+      id: matchedProduct?.id ?? Math.max(1, Math.floor(Date.now() / 1000)),
+      name: productName,
+      price: unitPrice,
+      category: matchedProduct?.category ?? "General",
+      image: matchedProduct?.image || "/images/product/airpods.png",
+      likes: matchedProduct?.likes ?? 0,
+      rating: matchedProduct?.rating ?? 0,
+      reviews: [],
+      quantity: qty,
+      selected: true,
+      customer_name: customerName,
+    } as CartItem & { customer_name: string }
+
+    const isDemoSandbox =
+      isDemoVisitorEmail(auth.user.email) && !isAdminEmail(auth.user.email)
+    const targetUserId =
+      !isDemoSandbox && input.userId && isUuid(input.userId)
+        ? input.userId
+        : auth.user.id
+    const createdAt =
+      input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+        ? new Date(`${input.date}T12:00:00.000Z`).toISOString()
+        : new Date().toISOString()
+
+    const orderId = genOrderId()
+    const carrier = (input.carrier ?? "").trim() || null
+    const trackingNumber = (input.trackingNumber ?? "").trim() || null
+
+    const row: Record<string, unknown> = {
+      id: orderId,
+      user_id: targetUserId,
+      items: [itemSnapshot],
+      total,
+      status,
+      created_at: createdAt,
+      status_updated_at: new Date().toISOString(),
+    }
+    if (carrier) row.carrier = carrier
+    if (trackingNumber) row.tracking_number = trackingNumber
+
+    const db = createSupabaseAdminClient() ?? supabase
+    let res = await db.from(ORDERS_TABLE).insert([row]).select("*")
+    if (res.error && /status_updated_at|carrier|tracking_number/.test(res.error.message)) {
+      delete row.status_updated_at
+      delete row.carrier
+      delete row.tracking_number
+      res = await db.from(ORDERS_TABLE).insert([row]).select("*")
+    }
+    if (res.error || !res.data || res.data.length === 0) {
+      return fail(res.error?.message || "Could not create order in Supabase.")
+    }
+
+    revalidatePath("/orders")
+    revalidatePath("/seller")
+    void logAudit({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "create",
+      entity: "order",
+      entityId: orderId,
+      detail: { customerName, productName, qty, total, status },
+    })
+
+    return ok(res.data[0] as Order)
+  } catch (err) {
+    console.error("[orders] createSellerOrderAction failed:", err)
+    return fail("Could not create order.")
+  }
+}
+
+export async function updateSellerOrderAction(
+  orderId: string,
+  input: SellerOrderInput
+): Promise<ActionResult<Order>> {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth?.user || !isSellerEmail(auth.user.email)) {
+      return fail("Restricted to the store team.")
+    }
+
+    const customerName = input.customerName.trim()
+    const productName = input.productName.trim()
+    const qty = Math.floor(Number(input.qty) || 0)
+    const total = Number(input.total)
+    const status = input.status.trim()
+
+    if (!customerName || !productName || qty < 1 || !Number.isFinite(total) || total < 0) {
+      return fail("Please complete all order fields with valid quantity and total.")
+    }
+    if (!ORDER_STATUSES.includes(status as (typeof ORDER_STATUSES)[number])) {
+      return fail("Unknown order status.")
+    }
+
+    const isDemoSandbox =
+      isDemoVisitorEmail(auth.user.email) && !isAdminEmail(auth.user.email)
+    const db = createSupabaseAdminClient() ?? supabase
+    const { data: existingRow } = await db
+      .from(ORDERS_TABLE)
+      .select("*")
+      .eq("id", orderId)
+      .maybeSingle()
+    const existing = existingRow as Order | null
+    if (!existing) return fail("Order not found.")
+    if (isDemoSandbox && existing.user_id !== auth.user.id) {
+      return fail("You can only edit your own orders.")
+    }
+
+    const products = await listStoreProducts()
+    const matchedProduct =
+      (input.productId ? products.find((p) => p.id === input.productId) : undefined) ??
+      products.find((p) => p.name.trim().toLowerCase() === productName.toLowerCase())
+
+    const prevItems = Array.isArray(existing.items) ? existing.items : []
+    const firstItem = prevItems[0]
+    const unitPrice = qty > 0 ? Number((total / qty).toFixed(2)) : total
+
+    const updatedFirst = {
+      ...(firstItem ?? {}),
+      id: matchedProduct?.id ?? firstItem?.id ?? Math.max(1, Math.floor(Date.now() / 1000)),
+      name: productName,
+      price: unitPrice,
+      category: matchedProduct?.category ?? firstItem?.category ?? "General",
+      image: matchedProduct?.image ?? firstItem?.image ?? "/images/product/airpods.png",
+      likes: firstItem?.likes ?? 0,
+      rating: firstItem?.rating ?? 0,
+      reviews: firstItem?.reviews ?? [],
+      quantity: qty,
+      selected: true,
+      customer_name: customerName,
+    } as CartItem & { customer_name: string }
+
+    const updatedItems = [updatedFirst, ...prevItems.slice(1)]
+    const carrier = (input.carrier ?? "").trim() || null
+    const trackingNumber = (input.trackingNumber ?? "").trim() || null
+    const payload: Record<string, unknown> = {
+      items: updatedItems,
+      total,
+      status,
+      status_updated_at: new Date().toISOString(),
+      carrier,
+      tracking_number: trackingNumber,
+    }
+    if (!isDemoSandbox && input.userId && isUuid(input.userId)) {
+      payload.user_id = input.userId
+    }
+    if (input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+      payload.created_at = new Date(`${input.date}T12:00:00.000Z`).toISOString()
+    }
+
+    let res = await db.from(ORDERS_TABLE).update(payload).eq("id", orderId).select("*")
+    if (res.error && /status_updated_at|carrier|tracking_number/.test(res.error.message)) {
+      delete payload.status_updated_at
+      delete payload.carrier
+      delete payload.tracking_number
+      res = await db.from(ORDERS_TABLE).update(payload).eq("id", orderId).select("*")
+    }
+    if (res.error || !res.data || res.data.length === 0) {
+      return fail(res.error?.message || "Could not update this order.")
+    }
+
+    if (status === "Cancelled" && existing.status !== "Cancelled") {
+      await adjustStock(supabase, existing.items ?? [], 1)
+    }
+
+    revalidatePath("/orders")
+    revalidatePath("/seller")
+    void logAudit({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "update",
+      entity: "order",
+      entityId: orderId,
+      detail: { fromStatus: existing.status, status, total, qty, productName },
+    })
+
+    return ok(res.data[0] as Order)
+  } catch (err) {
+    console.error("[orders] updateSellerOrderAction failed:", err)
+    return fail("Could not update order.")
+  }
+}
+
+export async function deleteSellerOrderAction(orderId: string): Promise<ActionResult> {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth?.user || !isSellerEmail(auth.user.email)) {
+      return fail("Restricted to the store team.")
+    }
+
+    const isDemoSandbox =
+      isDemoVisitorEmail(auth.user.email) && !isAdminEmail(auth.user.email)
+    const db = createSupabaseAdminClient() ?? supabase
+    let deleteQuery = db.from(ORDERS_TABLE).delete().eq("id", orderId)
+    if (isDemoSandbox) {
+      deleteQuery = deleteQuery.eq("user_id", auth.user.id)
+    }
+    const res = await deleteQuery.select("id")
+    if (res.error) return fail(res.error.message)
+    if (!res.data || res.data.length === 0) {
+      return fail("Order deletion requires service role access or order not found.")
+    }
+
+    revalidatePath("/orders")
+    revalidatePath("/seller")
+    void logAudit({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "delete",
+      entity: "order",
+      entityId: orderId,
+    })
+    return ok(null)
+  } catch (err) {
+    console.error("[orders] deleteSellerOrderAction failed:", err)
+    return fail("Could not delete order.")
   }
 }

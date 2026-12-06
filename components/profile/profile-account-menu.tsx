@@ -114,8 +114,8 @@ export default function ProfileAccountMenu({
                 <div className="flex items-center gap-2">
                   {item.count !== null && item.count !== '0' && (
                     <span
-                      className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                      className={`text-xs font-semibold ${
+                        isActive ? 'text-white' : 'text-gray-500'
                       }`}
                     >
                       {item.count}
@@ -143,7 +143,7 @@ export default function ProfileAccountMenu({
         <button
           type="button"
           onClick={onLogout}
-          className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 rounded-2xl transition-colors cursor-pointer"
+          className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium text-red-600 hover:text-red-700 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           <span>Log out</span>

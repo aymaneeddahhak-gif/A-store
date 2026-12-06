@@ -9,8 +9,10 @@ import { useToast } from "@/contexts/toast-context"
 import { useThemeContext } from "@/contexts/providers/theme-context"
 import {
   fetchAllOrdersAction,
-  updateOrderStatusAction,
-  updateOrderShipmentAction,
+  createSellerOrderAction,
+  updateSellerOrderAction,
+  deleteSellerOrderAction,
+  type SellerOrderInput,
 } from "@/lib/actions/orders"
 import {
   listSellerProductsAction,
@@ -63,10 +65,15 @@ import {
   getStoreSettingsAction,
   saveStoreSettingsAction,
   listCustomerProfilesAction,
+  createCustomerProfileAction,
+  updateCustomerProfileAction,
+  deleteCustomerProfileAction,
   type Subscriber,
   type StoreSettings,
   type CustomerProfile,
+  type CustomerProfileInput,
 } from "@/lib/actions/seller-dashboard"
+import type { LiveCustomer } from "./new-design/LiveViews"
 import {
   toProductItem,
   toProductPayload,
@@ -96,7 +103,7 @@ export function NewSellerDashboard() {
   const isAdmin = isAdminEmail(user?.email)
   const canManageOrders = isSellerEmail(user?.email)
 
-  const { sellerTab: activeTab, setSellerTab: setActiveTab } = useSellerNav()
+  const { sellerTab: activeTab, setSellerTab: setActiveTab, navSeq } = useSellerNav()
   const { pushNotification } = useNotifications()
   const [monthKey, setMonthKey] = useState<string | null>(null)
   const [allOrders, setAllOrders] = useState<Order[]>([])
@@ -108,6 +115,10 @@ export function NewSellerDashboard() {
     notification_email: "",
   })
   const [customerProfiles, setCustomerProfiles] = useState<CustomerProfile[] | null>(null)
+  const [initialLoading, setInitialLoading] = useState(true)
+  const [demoUsers, setDemoUsers] = useState<LiveCustomer[]>([])
+  const [demoUserOverrides, setDemoUserOverrides] = useState<Record<string, Partial<LiveCustomer>>>({})
+  const [deletedDemoUserIds, setDeletedDemoUserIds] = useState<Set<string>>(new Set())
   const [editingProductId, setEditingProductId] = useState<string | null>(null)
   const [isCreatingProduct, setIsCreatingProduct] = useState(false)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
@@ -131,35 +142,43 @@ export function NewSellerDashboard() {
     if (!user || !canManageOrders) {
       setAllOrders([])
       setSellerProducts([])
+      setInitialLoading(false)
       return
     }
     let active = true
-    const syncOrdersAndBuyers = () => {
-      void fetchAllOrdersAction().then((res) => {
-        if (active && res.ok) setAllOrders(res.data)
-      })
-      if (isAdminEmail(user?.email)) {
-        void listCustomerProfilesAction().then((res) => {
-          if (active && res.ok) setCustomerProfiles(res.data)
-        })
-      }
+    setInitialLoading(true)
+
+    const syncOrdersAndBuyers = async () => {
+      const [ordersRes, profilesRes] = await Promise.all([
+        fetchAllOrdersAction(),
+        isAdminEmail(user?.email)
+          ? listCustomerProfilesAction()
+          : Promise.resolve(null),
+      ])
+      if (!active) return
+      if (ordersRes.ok) setAllOrders(ordersRes.data)
+      if (profilesRes && profilesRes.ok) setCustomerProfiles(profilesRes.data)
     }
 
-    syncOrdersAndBuyers()
-    void listSellerProductsAction().then((res) => {
-      if (!active) return
-      if (res.ok) setSellerProducts(res.data)
-      else setSellerProducts([])
-    })
-    void listSubscribersAction().then((res) => {
-      if (active && res.ok) setSubscribers(res.data)
-    })
-    void getStoreSettingsAction().then((res) => {
-      if (active && res.ok) setStoreSettings(res.data)
+    void Promise.all([
+      syncOrdersAndBuyers(),
+      listSellerProductsAction().then((res) => {
+        if (!active) return
+        if (res.ok) setSellerProducts(res.data)
+        else setSellerProducts([])
+      }),
+      listSubscribersAction().then((res) => {
+        if (active && res.ok) setSubscribers(res.data)
+      }),
+      getStoreSettingsAction().then((res) => {
+        if (active && res.ok) setStoreSettings(res.data)
+      }),
+    ]).finally(() => {
+      if (active) setInitialLoading(false)
     })
 
     const onFocusOrVisible = () => {
-      if (!document.hidden) syncOrdersAndBuyers()
+      if (!document.hidden) void syncOrdersAndBuyers()
     }
     window.addEventListener("focus", onFocusOrVisible)
     document.addEventListener("visibilitychange", onFocusOrVisible)
@@ -169,7 +188,7 @@ export function NewSellerDashboard() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "orders" },
-        () => syncOrdersAndBuyers()
+        () => void syncOrdersAndBuyers()
       )
       .subscribe()
 
@@ -203,56 +222,160 @@ export function NewSellerDashboard() {
     [patchProductLocal, refreshProducts, showToastMsg]
   )
 
-  const handleStatusChange = useCallback(
-    async (
-      orderId: string,
-      status: string,
-      shipment?: { carrier?: string; trackingNumber?: string }
-    ) => {
-      const res = await updateOrderStatusAction(orderId, status, shipment)
+  const handleCreateOrder = useCallback(
+    async (input: SellerOrderInput) => {
+      const res = await createSellerOrderAction(input)
       if (res.ok) {
-        setAllOrders((prev) =>
-          prev.map((o) =>
-            o.id === orderId
-              ? {
-                  ...o,
-                  status,
-                  status_updated_at: new Date().toISOString(),
-                  carrier: shipment?.carrier ?? o.carrier,
-                  tracking_number: shipment?.trackingNumber ?? o.tracking_number,
-                }
-              : o
-          )
-        )
-        const cfg = STATUS_CONFIGS[status as OrderStatus]
-        pushNotification({
-          type: "order",
-          title: cfg?.messageText ?? `Order ${status}`,
-          message: cfg
-            ? `${shortOrderId(orderId)} — ${cfg.subText}`
-            : `Order ${shortOrderId(orderId)} is now ${status}.`,
-        })
-        showToast("Order status updated.", "success")
-      } else {
-        showToast(res.error || "Could not update the order status.", "error")
+        setAllOrders((prev) => [res.data, ...prev])
+        showToast("Order added.", "success")
+        return true
       }
-    },
-    [showToast, pushNotification]
-  )
-
-  const handleShipmentSave = useCallback(
-    async (orderId: string, carrier: string, trackingNumber: string) => {
-      const res = await updateOrderShipmentAction(orderId, carrier, trackingNumber)
-      if (res.ok) {
-        setAllOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, carrier, tracking_number: trackingNumber } : o))
-        )
-        showToast("Shipment details saved.", "success")
-      } else {
-        showToast(res.error || "Could not save the shipment details.", "error")
-      }
+      showToast(res.error || "Could not create the order.", "error")
+      return false
     },
     [showToast]
+  )
+
+  const handleUpdateOrder = useCallback(
+    async (orderId: string, input: SellerOrderInput) => {
+      const prevOrder = allOrders.find((o) => o.id === orderId)
+      const res = await updateSellerOrderAction(orderId, input)
+      if (res.ok) {
+        setAllOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? res.data : o))
+        )
+        if (prevOrder && prevOrder.status !== res.data.status) {
+          const cfg = STATUS_CONFIGS[res.data.status as OrderStatus]
+          pushNotification({
+            type: "order",
+            title: cfg?.messageText ?? `Order ${res.data.status}`,
+            message: cfg
+              ? `${shortOrderId(orderId)} — ${cfg.subText}`
+              : `Order ${shortOrderId(orderId)} is now ${res.data.status}.`,
+          })
+        }
+        showToast("Order updated.", "success")
+        return true
+      }
+      showToast(res.error || "Could not update the order.", "error")
+      return false
+    },
+    [allOrders, pushNotification, showToast]
+  )
+
+  const handleDeleteOrder = useCallback(
+    async (orderId: string) => {
+      const res = await deleteSellerOrderAction(orderId)
+      if (res.ok) {
+        setAllOrders((prev) => prev.filter((o) => o.id !== orderId))
+        showToast("Order deleted.", "success")
+        return true
+      }
+      showToast(res.error || "Could not delete the order.", "error")
+      return false
+    },
+    [showToast]
+  )
+
+  const handleCreateUser = useCallback(
+    async (input: CustomerProfileInput) => {
+      if (isAdmin && customerProfiles !== null) {
+        const res = await createCustomerProfileAction(input)
+        if (res.ok) {
+          setCustomerProfiles((prev) => [res.data, ...(prev ?? [])])
+          showToast("User added.", "success")
+          return true
+        }
+        showToast(res.error || "Could not create user.", "error")
+        return false
+      }
+      const newId = "u_" + Date.now()
+      const created: LiveCustomer = {
+        userId: newId,
+        name: input.name,
+        code: input.code || "SC" + Math.floor(100000 + Math.random() * 899999),
+        tier: input.tier || "Standard",
+        age: input.age ?? null,
+        gender: input.gender || "Male",
+        email: input.email,
+        avatar: input.avatar,
+        orders: 0,
+        total: "$0.00",
+        lastOrder: "",
+      }
+      setDemoUsers((prev) => [created, ...prev])
+      showToast("User added.", "success")
+      return true
+    },
+    [isAdmin, customerProfiles, showToast]
+  )
+
+  const handleUpdateUser = useCallback(
+    async (userId: string, input: CustomerProfileInput) => {
+      if (isAdmin && customerProfiles !== null && customerProfiles.some((p) => p.id === userId)) {
+        const res = await updateCustomerProfileAction(userId, input)
+        if (res.ok) {
+          setCustomerProfiles((prev) =>
+            (prev ?? []).map((p) => (p.id === userId ? res.data : p))
+          )
+          showToast("User updated.", "success")
+          return true
+        }
+        showToast(res.error || "Could not update user.", "error")
+        return false
+      }
+      setDemoUsers((prev) =>
+        prev.map((u) =>
+          u.userId === userId
+            ? {
+                ...u,
+                name: input.name,
+                code: input.code || u.code,
+                tier: input.tier || u.tier,
+                age: input.age ?? null,
+                gender: input.gender || u.gender,
+                email: input.email,
+                avatar: input.avatar,
+              }
+            : u
+        )
+      )
+      setDemoUserOverrides((prev) => ({
+        ...prev,
+        [userId]: {
+          name: input.name,
+          code: input.code,
+          tier: input.tier,
+          age: input.age ?? null,
+          gender: input.gender,
+          email: input.email,
+          avatar: input.avatar,
+        },
+      }))
+      showToast("User updated.", "success")
+      return true
+    },
+    [isAdmin, customerProfiles, showToast]
+  )
+
+  const handleDeleteUser = useCallback(
+    async (userId: string) => {
+      if (isAdmin && customerProfiles !== null && customerProfiles.some((p) => p.id === userId)) {
+        const res = await deleteCustomerProfileAction(userId)
+        if (res.ok) {
+          setCustomerProfiles((prev) => (prev ?? []).filter((p) => p.id !== userId))
+          showToast("User deleted.", "success")
+          return true
+        }
+        showToast(res.error || "Could not delete user.", "error")
+        return false
+      }
+      setDemoUsers((prev) => prev.filter((u) => u.userId !== userId))
+      setDeletedDemoUserIds((prev) => new Set(prev).add(userId))
+      showToast("User deleted.", "success")
+      return true
+    },
+    [isAdmin, customerProfiles, showToast]
   )
 
   const items: ProductItem[] = useMemo(
@@ -290,23 +413,82 @@ export function NewSellerDashboard() {
     [visibleOrders, sellerProducts]
   )
   const buyerDirectory = useMemo(() => {
-    const map: Record<string, { name: string; email: string }> = {}
+    const map: Record<string, { name: string; email: string; avatar?: string }> = {}
     for (const profile of customerProfiles ?? []) {
-      map[profile.id] = { name: profile.name, email: profile.email }
+      map[profile.id] = {
+        name: profile.name,
+        email: profile.email,
+        avatar: profile.avatar,
+      }
+    }
+    for (const u of demoUsers) {
+      map[u.userId] = { name: u.name, email: u.email, avatar: u.avatar }
     }
     return map
-  }, [customerProfiles])
+  }, [customerProfiles, demoUsers])
 
-  const customerRows = useMemo(() => {
-    const rows = buildCustomerRows(visibleOrders)
-    if (!customerProfiles?.length) return rows
-    const profiles = new Map(customerProfiles.map((p) => [p.id, p]))
-    return rows.map((row) => {
-      const match = profiles.get(row.userId)
-      if (!match) return row
-      return { ...row, name: match.name, email: `${match.email} · ${row.email}` }
-    })
-  }, [visibleOrders, customerProfiles])
+  const customerRows: LiveCustomer[] = useMemo(() => {
+    const orderDerived = buildCustomerRows(visibleOrders)
+    const statsByUid = new Map(orderDerived.map((r) => [r.userId, r]))
+    const mapTier = (raw: string) =>
+      raw === "Platinum VIP"
+        ? "VIP"
+        : raw === "Gold Member"
+          ? "Gold"
+          : raw === "Silver Member"
+            ? "Silver"
+            : raw
+
+    const result: LiveCustomer[] = []
+    const seen = new Set<string>()
+
+    if (customerProfiles?.length) {
+      for (const profile of customerProfiles) {
+        seen.add(profile.id)
+        const stats = statsByUid.get(profile.id)
+        result.push({
+          userId: profile.id,
+          name: profile.name,
+          code: profile.code || `SC${profile.id.slice(-6).toUpperCase()}`,
+          tier: profile.tier || mapTier(stats?.tier ?? "Standard"),
+          age: profile.age ?? null,
+          gender: profile.gender,
+          email: profile.email,
+          avatar: profile.avatar,
+          orders: stats?.orders ?? 0,
+          total: stats?.total ?? "$0.00",
+          lastOrder: stats?.lastOrder ?? "",
+        })
+      }
+    }
+
+    for (const u of demoUsers) {
+      if (!seen.has(u.userId) && !deletedDemoUserIds.has(u.userId)) {
+        seen.add(u.userId)
+        result.push(u)
+      }
+    }
+
+    for (const row of orderDerived) {
+      if (seen.has(row.userId) || deletedDemoUserIds.has(row.userId)) continue
+      const override = demoUserOverrides[row.userId]
+      result.push({
+        userId: row.userId,
+        name: override?.name ?? row.name,
+        code: override?.code ?? `SC${row.userId.slice(-6).toUpperCase()}`,
+        tier: override?.tier ?? mapTier(row.tier),
+        age: override?.age ?? null,
+        gender: override?.gender,
+        email: override?.email ?? row.email,
+        avatar: override?.avatar,
+        orders: row.orders,
+        total: row.total,
+        lastOrder: row.lastOrder,
+      })
+    }
+
+    return result
+  }, [visibleOrders, customerProfiles, demoUsers, demoUserOverrides, deletedDemoUserIds])
 
   const handleOpenAddProduct = useCallback(() => {
     setEditingProductId(null)
@@ -373,12 +555,14 @@ export function NewSellerDashboard() {
     setEditingProductId(null)
   }, [])
 
+  useEffect(() => {
+    if (navSeq > 0) closeForm()
+  }, [navSeq, closeForm])
+
   if (!authLoading && (!user || !canManageOrders)) {
     return <SellerRestrictedGate isSignedInNonSeller={Boolean(user && !canManageOrders)} />
   }
-  if (!user) return <DashboardSkeleton />
-
-  const showForm = isCreatingProduct
+  if (!user || initialLoading) return <DashboardSkeleton />
 
   const getPageTitle = () => {
     switch (activeTab) {
@@ -420,7 +604,7 @@ export function NewSellerDashboard() {
             avgRevenueLabel={overview.avgRevenueLabel}
             growthLabel={overview.growthLabel}
             onNavigateToAddProduct={() => {
-              setActiveTab("Products")
+              setActiveTab("Products", false)
               handleOpenAddProduct()
             }}
             onExportReport={() => showToastMsg("Sales overview report exported successfully")}
@@ -433,11 +617,11 @@ export function NewSellerDashboard() {
             isDarkMode={isDarkMode}
             orders={visibleOrders}
             buyers={buyerDirectory}
+            products={sellerProducts ?? []}
             canManage={canManageOrders}
-            onStatusChange={(id, status, shipment) => void handleStatusChange(id, status, shipment)}
-            onShipmentSave={(id, carrier, trackingNumber) =>
-              void handleShipmentSave(id, carrier, trackingNumber)
-            }
+            onCreateOrder={handleCreateOrder}
+            onUpdateOrder={handleUpdateOrder}
+            onDeleteOrder={handleDeleteOrder}
             onShowToast={showToastMsg}
           />
         )
@@ -459,8 +643,9 @@ export function NewSellerDashboard() {
           <CustomersView
             isDarkMode={isDarkMode}
             customers={customerRows}
-            tiers={["All Customers", "Platinum VIP", "Gold Member", "Silver Member", "Standard"]}
-            onShowToast={showToastMsg}
+            onCreateUser={handleCreateUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
           />
         )
 
@@ -532,7 +717,7 @@ export function NewSellerDashboard() {
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full pt-4 sm:pt-0">
       <div className="w-full">
         <main className="flex-1 flex flex-col min-w-0">
           <Header
@@ -542,28 +727,6 @@ export function NewSellerDashboard() {
             months={monthOpts}
             onMonthChange={setMonthKey}
           />
-
-          <div className="md:hidden flex gap-1.5 mb-4 overflow-x-auto">
-            {["Dashboard", "Products", "Orders", "Offers", "Customer", "Newsletter", "Settings"].map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  setActiveTab(t)
-                  closeForm()
-                }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
-                  activeTab === t && !showForm
-                    ? "bg-[#98e4af] text-gray-950 border-[#98e4af] font-bold"
-                    : isDarkMode
-                    ? "bg-[#1e2022] text-gray-300 border-gray-800 hover:bg-[#272a2e]"
-                    : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
 
           <div className="pb-8">{renderViewContent()}</div>
         </main>

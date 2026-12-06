@@ -1,18 +1,30 @@
 "use client"
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { Search, Mail, Trash2, Pin } from 'lucide-react';
-import { VectorAvatar, avatarVariantForEmail } from '@/components/avatars/role-avatar';
+import type { CustomerProfileInput } from '@/lib/actions/seller-dashboard';
+import {
+  CrudAvatar,
+  CrudDeleteModal,
+  CrudEditButton,
+  CrudModalShell,
+  CrudSectionHeader,
+  CrudViewModal,
+} from './CrudPrimitives';
 
 export interface LiveCustomer {
   /** Stable identity for React keys — the customer user id. */
   userId: string;
   name: string;
+  code: string;
+  tier: string;
+  age?: number | null;
+  gender?: string;
   email: string;
+  avatar?: string;
   orders: number;
   total: string;
-  tier: string;
   /** Most recent order date, pre-formatted for display. */
   lastOrder: string;
 }
@@ -32,118 +44,469 @@ export interface ShowcaseProduct {
   featured: boolean;
 }
 
-// 1. CUSTOMERS VIEW — design shell, live rows via props.
+interface UserFormState {
+  editId: string | null;
+  name: string;
+  code: string;
+  tier: string;
+  age: string;
+  gender: string;
+  email: string;
+  avatar: string;
+}
+
+const EMPTY_USER_FORM: UserFormState = {
+  editId: null,
+  name: '',
+  code: '',
+  tier: 'Standard',
+  age: '',
+  gender: 'Male',
+  email: '',
+  avatar: '',
+};
+
+const USER_TIERS = ['Gold', 'Silver', 'Bronze', 'VIP', 'Standard'] as const;
+const USER_GENDERS = ['Male', 'Female', 'Other'] as const;
+
+// 1. USERS / CUSTOMERS VIEW — 1-to-1 match to user_order_management_crud.html
 export const CustomersView: React.FC<{
   isDarkMode?: boolean;
   customers: LiveCustomer[];
-  tiers: string[];
-  onShowToast?: (msg: string) => void;
-}> = ({ isDarkMode, customers, tiers, onShowToast }) => {
-  const [customerFilter, setCustomerFilter] = useState('All Customers');
-  const [customerSearch, setCustomerSearch] = useState('');
+  onCreateUser: (input: CustomerProfileInput) => Promise<boolean>;
+  onUpdateUser: (userId: string, input: CustomerProfileInput) => Promise<boolean>;
+  onDeleteUser: (userId: string) => Promise<boolean>;
+}> = ({
+  isDarkMode = false,
+  customers,
+  onCreateUser,
+  onUpdateUser,
+  onDeleteUser,
+}) => {
+  const [userSearch, setUserSearch] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState<UserFormState>(EMPTY_USER_FORM);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const filteredCustomers = customers.filter((cust) => {
-    const matchesTier =
-      customerFilter === 'All Customers' || cust.tier.toLowerCase() === customerFilter.toLowerCase();
-    const matchesSearch =
-      cust.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
-      cust.email.toLowerCase().includes(customerSearch.toLowerCase());
-    return matchesTier && matchesSearch;
-  });
+  const [viewUser, setViewUser] = useState<LiveCustomer | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LiveCustomer | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const activeUserId =
+    selectedUserId && customers.some((u) => u.userId === selectedUserId)
+      ? selectedUserId
+      : customers[0]?.userId ?? null;
+
+  const filteredCustomers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.code.toLowerCase().includes(q) ||
+        u.tier.toLowerCase().includes(q) ||
+        String(u.age ?? '').includes(q) ||
+        (u.gender ?? '').toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+    );
+  }, [customers, userSearch]);
+
+  const openCreateModal = () => {
+    setFormError('');
+    setForm({
+      editId: null,
+      name: '',
+      code: 'SC' + Math.floor(100000 + Math.random() * 899999),
+      tier: 'Standard',
+      age: '',
+      gender: 'Male',
+      email: '',
+      avatar: '',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (u: LiveCustomer) => {
+    setFormError('');
+    setForm({
+      editId: u.userId,
+      name: u.name,
+      code: u.code,
+      tier: USER_TIERS.includes(u.tier as (typeof USER_TIERS)[number]) ? u.tier : 'Standard',
+      age: u.age != null ? String(u.age) : '',
+      gender: USER_GENDERS.includes((u.gender ?? '') as (typeof USER_GENDERS)[number])
+        ? (u.gender as string)
+        : 'Male',
+      email: u.email,
+      avatar: u.avatar ?? '',
+    });
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    const name = form.name.trim();
+    const code = form.code.trim();
+    const email = form.email.trim();
+    const ageRaw = form.age.trim();
+    const ageNum = ageRaw === '' ? null : Number(ageRaw);
+
+    if (
+      !name ||
+      !code ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      (ageNum !== null && (!Number.isFinite(ageNum) || ageNum < 13 || ageNum > 120))
+    ) {
+      setFormError(
+        'Please fill in all required fields with a valid age (13-120) and email.'
+      );
+      return;
+    }
+
+    const payload: CustomerProfileInput = {
+      name,
+      code,
+      tier: form.tier,
+      age: ageNum,
+      gender: form.gender,
+      email,
+      avatar: form.avatar.trim() || undefined,
+    };
+
+    setSaving(true);
+    const ok = form.editId
+      ? await onUpdateUser(form.editId, payload)
+      : await onCreateUser(payload);
+    setSaving(false);
+
+    if (ok) {
+      setModalOpen(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    const ok = await onDeleteUser(deleteTarget.userId);
+    setDeleting(false);
+    if (ok) {
+      if (selectedUserId === deleteTarget.userId) {
+        setSelectedUserId(null);
+      }
+      setDeleteTarget(null);
+    }
+  };
+
+  const inputClass = `w-full px-3 py-2 text-[13px] border rounded-md focus:border-[#43d182] outline-none ${
+    isDarkMode
+      ? 'bg-[#272a2e] border-gray-700 text-gray-100'
+      : 'bg-white border-gray-200 text-gray-800'
+  }`;
 
   return (
-    <div className={`p-6 rounded-[22px] border ${
-      isDarkMode ? 'bg-[#1e2022] border-gray-800' : 'bg-white border-gray-100 shadow-sm'
-    }`}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-        <div>
-          <h3 className={`text-lg font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-            Customer Directory
-          </h3>
-          <p className="text-xs text-gray-400 mt-0.5">Registered accounts, purchase history, and lifetime value</p>
+    <div
+      id="users-console"
+      className={`rounded-xl p-4 sm:p-6 ${
+        isDarkMode ? 'bg-[#1e2022]' : 'bg-white'
+      }`}
+    >
+      <section aria-label="Users">
+        <CrudSectionHeader
+          title="Users"
+          searchValue={userSearch}
+          onSearchChange={setUserSearch}
+          onAdd={openCreateModal}
+          isDarkMode={isDarkMode}
+        />
+
+        <div className="w-full overflow-x-auto table-scroll">
+          <table className="w-full border-collapse min-w-[860px]">
+            <thead>
+              <tr className="text-left text-[11px] font-medium text-[#9ca3af] uppercase tracking-wider">
+                <th className="py-2 pl-4 pr-3 font-medium w-[22%]">User</th>
+                <th className="py-2 px-3 font-medium w-[13%]">ID</th>
+                <th className="py-2 px-3 font-medium w-[12%]">Tier</th>
+                <th className="py-2 px-3 font-medium w-[7%]">Age</th>
+                <th className="py-2 px-3 font-medium w-[10%]">Gender</th>
+                <th className="py-2 px-3 font-medium w-[19%]">Email</th>
+                <th className="py-2 pl-2 pr-4 font-medium w-[17%] min-w-[140px] text-right">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredCustomers.length === 0 ? (
+                <tr className={isDarkMode ? 'bg-[#25282c]' : 'bg-[#f4f9f6]'}>
+                  <td
+                    colSpan={7}
+                    className="py-8 text-center text-[13px] text-gray-400"
+                  >
+                    No users found.
+                  </td>
+                </tr>
+              ) : (
+                filteredCustomers.map((u, idx) => {
+                  const isActive = u.userId === activeUserId;
+                  const rowBg = isActive
+                    ? 'bg-[#43d182] text-white'
+                    : idx % 2 === 0
+                      ? isDarkMode
+                        ? 'bg-[#25282c] text-gray-200 hover:bg-[#2c3035]'
+                        : 'bg-[#f4f9f6] text-[#4b5563] hover:bg-[#eaf6ef]'
+                      : isDarkMode
+                        ? 'bg-[#1e2022] text-gray-200 hover:bg-[#25282c]'
+                        : 'bg-white text-[#4b5563] hover:bg-[#f4f9f6]';
+
+                  return (
+                    <tr
+                      key={u.userId}
+                      onClick={() => setSelectedUserId(u.userId)}
+                      onDoubleClick={() => setViewUser(u)}
+                      className={`${rowBg} transition-colors duration-150 cursor-pointer text-[13px]`}
+                    >
+                      <td className="py-2.5 pl-4 pr-3">
+                        <div className="flex items-center gap-3.5">
+                          <CrudAvatar src={u.avatar} name={u.name} />
+                          <span className="truncate">{u.name}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{u.code}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{u.tier}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {u.age != null ? u.age : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {u.gender || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{u.email}</td>
+                      <td className="py-2.5 pl-2 pr-4 text-right">
+                        <div className="flex items-center justify-end">
+                          <CrudEditButton
+                            ariaLabel={`Edit user ${u.name}`}
+                            onClick={() => openEditModal(u)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-        <button
-          onClick={() => onShowToast?.('Exporting customer list...')}
-          className="px-4 py-2 rounded-xl bg-[#98e4af] text-gray-950 text-xs font-bold hover:bg-[#88deb3] cursor-pointer active:scale-98"
-        >
-          Export Users
-        </button>
-      </div>
+      </section>
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-5 mb-5 border-b border-gray-100 dark:border-gray-800">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-          {tiers.map((tier) => (
-            <button
-              key={tier}
-              type="button"
-              onClick={() => setCustomerFilter(tier)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap active:scale-98 ${
-                customerFilter === tier
-                  ? 'bg-[#98e4af] text-gray-950 font-bold shadow-2xs'
-                  : isDarkMode
-                  ? 'bg-[#272a2e] text-gray-400 hover:bg-[#32363b]'
-                  : 'bg-[#F3F4F6] text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              {tier}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={customerSearch}
-            onChange={(e) => setCustomerSearch(e.target.value)}
-            placeholder="Search by name, email..."
-            className={`w-full pl-9 pr-4 py-2 rounded-xl text-xs outline-none transition-all ${
-              isDarkMode
-                ? 'bg-[#272a2e] text-gray-100 focus:ring-1 focus:ring-[#98e4af]'
-                : 'bg-[#F3F4F6] text-gray-800 focus:bg-white focus:ring-1 focus:ring-[#98e4af]'
-            }`}
-          />
-        </div>
-      </div>
-
-      {filteredCustomers.length === 0 ? (
-        <p className="text-sm text-gray-400 py-6 text-center">No customers match.</p>
-      ) : (
-        <div className="space-y-3">
-          {filteredCustomers.map((cust) => (
-            <div
-              key={cust.userId}
-              className={`p-4 rounded-xl flex items-center justify-between border transition-all ${
-                isDarkMode ? 'bg-[#272a2e] border-gray-800' : 'bg-[#F9FAFB] border-gray-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <VectorAvatar
-                  variant={avatarVariantForEmail(cust.email)}
-                  sizeClass="w-10 h-10"
-                />
-                <div>
-                  <h4 className={`text-sm font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{cust.name}</h4>
-                  <p className="text-xs text-gray-400">{cust.email}</p>
-                  {cust.lastOrder && (
-                    <p className="text-[11px] text-gray-400">Last order {cust.lastOrder}</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-6 text-right">
-                <div>
-                  <span className="block text-xs font-bold">{cust.orders} orders</span>
-                  <span className="text-[11px] font-bold text-emerald-600 dark:text-[#98e4af]">{cust.total} spent</span>
-                </div>
-                <span className="hidden sm:inline-block px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#98e4af]/20 text-gray-900 dark:text-[#98e4af]">
-                  {cust.tier}
-                </span>
-              </div>
+      {/* User Create / Edit Modal */}
+      <CrudModalShell
+        open={modalOpen}
+        title={form.editId ? 'Edit User' : 'Add User'}
+        maxWidth="max-w-md"
+        isDarkMode={isDarkMode}
+        onClose={() => setModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" noValidate>
+          {formError && (
+            <div className="text-[12px] text-red-600 border border-red-200 bg-white px-3 py-2 rounded-md">
+              {formError}
             </div>
-          ))}
-        </div>
-      )}
+          )}
+
+          <div>
+            <label className="block text-[12px] text-gray-500 mb-1">Full Name</label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, name: e.target.value }))
+              }
+              required
+              autoFocus
+              className={inputClass}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">User ID</label>
+              <input
+                type="text"
+                value={form.code}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, code: e.target.value }))
+                }
+                required
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">Tier</label>
+              <select
+                value={form.tier}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, tier: e.target.value }))
+                }
+                className={inputClass}
+              >
+                {USER_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {tier}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">Age</label>
+              <input
+                type="number"
+                min={13}
+                max={120}
+                value={form.age}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, age: e.target.value }))
+                }
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] text-gray-500 mb-1">Gender</label>
+              <select
+                value={form.gender}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, gender: e.target.value }))
+                }
+                className={inputClass}
+              >
+                {USER_GENDERS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[12px] text-gray-500 mb-1">Email</label>
+            <input
+              type="email"
+              value={form.email}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, email: e.target.value }))
+              }
+              required
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[12px] text-gray-500 mb-1">
+              Avatar URL (optional)
+            </label>
+            <input
+              type="url"
+              placeholder="https://..."
+              value={form.avatar}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, avatar: e.target.value }))
+              }
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {form.editId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = customers.find((u) => u.userId === form.editId);
+                  setModalOpen(false);
+                  if (target) setDeleteTarget(target);
+                }}
+                className="px-3.5 py-2 text-[13px] font-medium text-red-500 hover:text-red-600 rounded-md transition cursor-pointer"
+              >
+                Delete
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex justify-end gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className={`px-4 py-2 text-[13px] rounded-md transition cursor-pointer ${
+                  isDarkMode
+                    ? 'text-gray-200 bg-[#272a2e] hover:bg-[#32363b]'
+                    : 'text-gray-600 bg-gray-100 hover:bg-gray-200'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-[13px] font-medium text-white bg-[#43d182] hover:bg-[#38be73] rounded-md transition cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </CrudModalShell>
+
+      {/* View Details Modal */}
+      <CrudViewModal
+        open={Boolean(viewUser)}
+        title="User Details"
+        isDarkMode={isDarkMode}
+        rows={
+          viewUser
+            ? [
+                { label: 'Name', value: viewUser.name, bold: true },
+                { label: 'User ID', value: viewUser.code },
+                { label: 'Tier', value: viewUser.tier },
+                {
+                  label: 'Age',
+                  value: viewUser.age != null ? String(viewUser.age) : '—',
+                },
+                { label: 'Gender', value: viewUser.gender || '—' },
+                { label: 'Email', value: viewUser.email },
+                ...(viewUser.orders > 0
+                  ? [
+                      { label: 'Orders', value: String(viewUser.orders) },
+                      { label: 'Total Spent', value: viewUser.total },
+                    ]
+                  : []),
+              ]
+            : []
+        }
+        onEdit={() => {
+          const target = viewUser;
+          setViewUser(null);
+          if (target) openEditModal(target);
+        }}
+        onClose={() => setViewUser(null)}
+      />
+
+      {/* Delete Confirmation Modal */}
+      <CrudDeleteModal
+        open={Boolean(deleteTarget)}
+        message={
+          deleteTarget
+            ? `Are you sure you want to delete user "${deleteTarget.name}" (${deleteTarget.code})?`
+            : ''
+        }
+        busy={deleting}
+        isDarkMode={isDarkMode}
+        onConfirm={() => void handleConfirmDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
