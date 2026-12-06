@@ -109,9 +109,7 @@ export function NotificationPanel() {
             <div className="overflow-y-auto max-h-[400px]">
                 {notifications.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 px-6 text-center">
-                        <div className="w-14 h-14 rounded-full bg-[var(--glass-bg)] border border-[var(--border-color)] flex items-center justify-center mb-4">
-                            <Bell size={24} className="text-[var(--muted-foreground)] opacity-50" />
-                        </div>
+                        <Bell size={28} className="text-[var(--muted-foreground)] opacity-50 mb-4" aria-hidden />
                         <p className="text-sm text-[var(--foreground)] font-medium mb-1">All caught up!</p>
                         <p className="text-xs text-[var(--muted-foreground)]">
                             You have no notifications right now.
