@@ -42,7 +42,7 @@ const ACCENTS: Record<
   emerald: {
     softBg: "bg-emerald-600/10",
     iconText: "text-emerald-600 dark:text-emerald-300",
-    btn: "text-emerald-700 border-emerald-600 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white dark:text-emerald-300 dark:hover:text-white",
+    btn: "text-emerald-700 border-emerald-600 bg-transparent hover:bg-emerald-600 hover:text-white dark:text-emerald-300 dark:hover:text-white",
   },
   blue: {
     softBg: "bg-blue-500/10",

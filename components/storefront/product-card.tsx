@@ -274,7 +274,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
               aria-label={soldOut ? `${product.title} is sold out` : `Add ${product.title} to cart`}
               className={`p-1.5 flex items-center justify-center transition hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isAdded
-                  ? "text-emerald-600"
+                  ? "text-[#7A4E24]"
                   : "text-[#3B2614] dark:text-[var(--foreground)]"
               }`}
             >
@@ -290,7 +290,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
               >
                 <path
                   d="M6 6h17l-1.68 8.39a2 2 0 0 1-2 1.61H9.6a2 2 0 0 1-2-1.61L6 6z"
-                  fill={isAdded ? "#d1fae5" : "#F0E3D4"}
+                  fill={isAdded ? "#D8B48A" : "#F0E3D4"}
                   stroke="none"
                 />
                 <circle cx="9" cy="21" r="1" fill="currentColor" />
