@@ -127,7 +127,7 @@ export function CartDrawer() {
                                 key={item.id}
                                 className={`flex gap-3 p-4 rounded-2xl border transition-all group ${
                                     item.selected
-                                        ? "bg-[var(--glass-bg)] border-[var(--border-color)]"
+                                        ? "bg-transparent border-[var(--border-color)]"
                                         : "bg-transparent border-dashed border-[var(--border-color)] opacity-60"
                                 }`}
                             >
