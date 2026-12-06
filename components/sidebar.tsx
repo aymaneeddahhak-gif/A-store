@@ -138,10 +138,10 @@ function SidebarRow({
   onMouseEnter?: () => void
   onMouseLeave?: () => void
 }) {
-  const className = `w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition-all duration-150 shrink-0 relative ${
+  const className = `w-10 h-10 flex items-center justify-center cursor-pointer transition-all duration-150 shrink-0 relative text-[var(--foreground)] [&_svg]:transition-all [&_svg]:duration-150 ${
     active
-      ? "bg-neutral-900/10 dark:bg-white/15 text-[var(--foreground)] opacity-100 ring-1 ring-black/10 dark:ring-white/15"
-      : "text-[var(--foreground)] opacity-70 hover:opacity-100 hover:bg-[var(--glass-bg)]"
+      ? "opacity-100 [&_svg]:fill-current [&_svg]:stroke-[2.2]"
+      : "opacity-60 hover:opacity-100 hover:[&_svg]:fill-current hover:[&_svg]:stroke-[2.2]"
   }`
 
   const content = (

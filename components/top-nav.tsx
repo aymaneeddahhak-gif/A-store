@@ -43,7 +43,7 @@ export function TopNav() {
   const closeTimerRef = useRef<NodeJS.Timeout | null>(null)
 
   const { user, signOut } = useAuth()
-  const { cart, toggleCart } = useCart()
+  const { cart, toggleCart, isCartOpen } = useCart()
   const { searchQuery, setSearchQuery } = useCatalog()
   const { toggleNotifications, unreadCount, isNotificationOpen } = useNotifications()
   const { sellerTab, setSellerTab } = useSellerNav()
@@ -130,8 +130,10 @@ export function TopNav() {
                     window.scrollTo({ top: 0, behavior: "smooth" })
                   }
                 }}
-                className={`p-1.5 sm:p-2 rounded-full hover:bg-[var(--glass-bg)] text-[var(--foreground)] transition-all shrink-0 cursor-pointer active:scale-95 ${
-                  pathname === "/" ? "opacity-100 text-[var(--foreground)]" : "opacity-70 hover:opacity-100"
+                className={`p-1.5 sm:p-2 text-[var(--foreground)] transition-all shrink-0 cursor-pointer active:scale-95 [&_svg]:transition-all [&_svg]:duration-150 ${
+                  pathname === "/"
+                    ? "opacity-100 [&_svg]:fill-current [&_svg]:stroke-[2.2]"
+                    : "opacity-60 hover:opacity-100 hover:[&_svg]:fill-current hover:[&_svg]:stroke-[2.2]"
                 }`}
                 aria-label="Home"
               >
@@ -182,7 +184,7 @@ export function TopNav() {
                     if (isNotificationOpen) toggleNotifications()
                     setSearchOpen(true)
                   }}
-                  className="p-1.5 sm:p-2 rounded-full hover:bg-[var(--glass-bg)] text-[var(--foreground)] opacity-70 hover:opacity-100 transition-all shrink-0 cursor-pointer active:scale-95"
+                  className="p-1.5 sm:p-2 text-[var(--foreground)] opacity-60 hover:opacity-100 hover:[&_svg]:fill-current hover:[&_svg]:stroke-[2.2] [&_svg]:transition-all [&_svg]:duration-150 transition-all shrink-0 cursor-pointer active:scale-95"
                   aria-label="Open search"
                 >
                   <Search size={19} />
@@ -193,7 +195,11 @@ export function TopNav() {
               <button
                 type="button"
                 onClick={toggleCart}
-                className="p-1.5 sm:p-2 rounded-full hover:bg-[var(--glass-bg)] text-[var(--foreground)] opacity-70 hover:opacity-100 transition-all relative shrink-0 cursor-pointer active:scale-95"
+                className={`p-1.5 sm:p-2 text-[var(--foreground)] transition-all relative shrink-0 cursor-pointer active:scale-95 [&_svg]:transition-all [&_svg]:duration-150 ${
+                  isCartOpen
+                    ? "opacity-100 [&_svg]:fill-current [&_svg]:stroke-[2.2]"
+                    : "opacity-60 hover:opacity-100 hover:[&_svg]:fill-current hover:[&_svg]:stroke-[2.2]"
+                }`}
                 aria-label={`Shopping cart, ${cartCount} item${cartCount === 1 ? "" : "s"}`}
               >
                 <ShoppingBag size={19} />
@@ -218,8 +224,10 @@ export function TopNav() {
                   data-notification-trigger
                   aria-expanded={isNotificationOpen}
                   aria-haspopup="dialog"
-                  className={`p-1.5 sm:p-2 rounded-full hover:bg-[var(--glass-bg)] text-[var(--foreground)] transition-all relative shrink-0 cursor-pointer active:scale-95 ${
-                    isNotificationOpen ? "opacity-100 bg-[var(--glass-bg)]" : "opacity-70 hover:opacity-100"
+                  className={`p-1.5 sm:p-2 text-[var(--foreground)] transition-all relative shrink-0 cursor-pointer active:scale-95 [&_svg]:transition-all [&_svg]:duration-150 ${
+                    isNotificationOpen
+                      ? "opacity-100 [&_svg]:fill-current [&_svg]:stroke-[2.2]"
+                      : "opacity-60 hover:opacity-100 hover:[&_svg]:fill-current hover:[&_svg]:stroke-[2.2]"
                   }`}
                   aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
                 >
@@ -341,7 +349,11 @@ export function TopNav() {
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                className="p-1.5 sm:p-2 rounded-full hover:bg-[var(--glass-bg)] text-[var(--foreground)] md:hidden shrink-0 cursor-pointer active:scale-95"
+                className={`p-1.5 sm:p-2 text-[var(--foreground)] md:hidden shrink-0 cursor-pointer active:scale-95 transition-all [&_svg]:transition-all [&_svg]:duration-150 ${
+                  mobileOpen
+                    ? "opacity-100 [&_svg]:stroke-[2.5]"
+                    : "opacity-60 hover:opacity-100 hover:[&_svg]:stroke-[2.5]"
+                }`}
                 aria-label="Open menu"
                 aria-expanded={mobileOpen}
               >
