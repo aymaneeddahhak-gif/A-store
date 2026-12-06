@@ -66,6 +66,18 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="font-body antialiased">
+        {/* Tactile Paper Grain Filter (Include once per page) */}
+        <svg className="hidden" aria-hidden="true">
+          <defs>
+            <filter id="cardstockGrain-ravella-champagne-foil" x="0%" y="0%" width="100%" height="100%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" result="noise" />
+              <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise" />
+              <feComponentTransfer in="grayNoise">
+                <feFuncA type="linear" slope="0.22" />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+        </svg>
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[300] focus:rounded-xl focus:bg-[var(--foreground)] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-[var(--background)]"

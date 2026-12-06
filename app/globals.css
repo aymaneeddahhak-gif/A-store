@@ -1599,3 +1599,31 @@ video {
   background: radial-gradient(circle at 0 100%, transparent 18px, var(--card-border-bg) 18.5px);
   pointer-events: none;
 }
+
+/* ==================== CHAMPAGNE SATIN & GOLD FOIL PRODUCT CARD ==================== */
+.real-card {
+  position: relative;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.real-card:hover {
+  transform: translateY(-4px);
+}
+.paper-grain {
+  opacity: 0.14;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.champagne-foil-card {
+  --card-border-bg: #DEC2A3;
+  background: linear-gradient(132deg, #EFE2D2 0%, #E2CBB1 34%, #D2B18C 68%, #BF966B 100%);
+  border: 1.5px solid #A67C52;
+  box-shadow:
+    0 2px 6px rgba(92, 62, 32, 0.14),
+    0 16px 30px -10px rgba(92, 62, 32, 0.2);
+}
+.dark .champagne-foil-card {
+  --card-border-bg: var(--card);
+  background: var(--card);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.45);
+}
