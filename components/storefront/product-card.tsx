@@ -272,13 +272,31 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
               onClick={handleAddToCart}
               disabled={soldOut}
               aria-label={soldOut ? `${product.title} is sold out` : `Add ${product.title} to cart`}
-              className={`w-10 h-10 rounded-lg border flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`p-1.5 flex items-center justify-center transition hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isAdded
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-600"
-                  : "bg-[#F0E3D4] hover:bg-[#F7EFE5] border-[#D8C1A7] text-[#3B2614] dark:bg-white/10 dark:border-white/10 dark:text-[var(--foreground)]"
+                  ? "text-emerald-600"
+                  : "text-[#3B2614] dark:text-[var(--foreground)]"
               }`}
             >
-              <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={2} />
+              <svg
+                className="w-[21px] h-[21px]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M6 6h17l-1.68 8.39a2 2 0 0 1-2 1.61H9.6a2 2 0 0 1-2-1.61L6 6z"
+                  fill={isAdded ? "#d1fae5" : "#F0E3D4"}
+                  stroke="none"
+                />
+                <circle cx="9" cy="21" r="1" fill="currentColor" />
+                <circle cx="20" cy="21" r="1" fill="currentColor" />
+                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+              </svg>
             </button>
 
             {soldOut ? (
@@ -311,11 +329,11 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
 
       {/* Bottom Type / Metadata Pills Row */}
       {footerChips.length > 0 && (
-        <div className="relative z-20 flex items-center flex-wrap gap-2 mt-3 px-0.5">
+        <div className="relative z-20 flex items-center flex-wrap gap-1.5 mt-2.5 px-0.5">
           {footerChips.map((chip) => (
             <span
               key={chip}
-              className="px-3 py-1 rounded-full bg-[#F0E3D4] border border-[#D8C1A7] text-[#3B2614] text-[11.5px] font-semibold dark:bg-white/10 dark:text-neutral-300 dark:border-transparent"
+              className="px-2.5 py-0.5 rounded-full bg-[#F0E3D4] border border-[#D8C1A7] text-[#3B2614] text-[10.5px] leading-tight font-semibold dark:bg-white/10 dark:text-neutral-300 dark:border-transparent"
             >
               {chip}
             </span>

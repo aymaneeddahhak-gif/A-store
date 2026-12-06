@@ -83,12 +83,9 @@ export function CardMedia({
   // and for videoOnly cards until the first frame is ready to paint.
   const showImage = !videoOnly || (fallbackToImage && !playing)
 
-  // Keep centered contain display specifically for the new studio laptop & umbrella
+  // Keep centered contain display only for transparent cutout products (umbrella)
   const isCenteredProduct =
-    alt.toLowerCase().includes("laptop") ||
-    alt.toLowerCase().includes("studio pro") ||
     alt.toLowerCase().includes("umbrella") ||
-    image.includes("laptop") ||
     image.includes("umbrella")
 
   const imageFittingCls = isCenteredProduct
