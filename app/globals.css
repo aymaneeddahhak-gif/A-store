@@ -1573,3 +1573,29 @@ video {
   transform: translateY(0px);
   transition-duration: 0.3s;
 }
+
+/* ==================== CARAMEL PRODUCT CARD PRICE NOTCH ==================== */
+.product-price-notch {
+  background-color: var(--card-border-bg);
+  border-bottom-left-radius: 22px;
+}
+.product-price-notch::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -18px;
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle at 0 100%, transparent 18px, var(--card-border-bg) 18.5px);
+  pointer-events: none;
+}
+.product-price-notch::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -18px;
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle at 0 100%, transparent 18px, var(--card-border-bg) 18.5px);
+  pointer-events: none;
+}

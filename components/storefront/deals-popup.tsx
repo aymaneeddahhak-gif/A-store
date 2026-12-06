@@ -95,6 +95,7 @@ export function DealsPopup({
   const [mounted, setMounted] = useState(false)
   const [imageReady, setImageReady] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const backCanvasRef = useRef<HTMLCanvasElement>(null)
   const frontCanvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -216,19 +217,54 @@ export function DealsPopup({
       phase: Math.random() * 6.28,
       wobble: o.wobble ?? 18,
       life: 0,
-      maxLife: o.maxLife ?? 1.6 + Math.random() * 0.9,
+      maxLife: o.maxLife ?? 2.0 + Math.random() * 1.1,
       layer: o.layer ?? "front",
     })
 
+    const getCardBox = () => {
+      const card = cardRef.current
+      if (card && card.offsetWidth > 0 && card.offsetHeight > 0) {
+        const left = card.offsetLeft
+        const top = card.offsetTop
+        const width = card.offsetWidth
+        const height = card.offsetHeight
+        return {
+          left,
+          top,
+          right: left + width,
+          bottom: top + height,
+          width,
+          height,
+          cx: left + width / 2,
+          cy: top + height / 2,
+        }
+      }
+      const cw = Math.min(448, w - 32)
+      const ch = Math.min(420, h - 32)
+      const left = (w - cw) / 2
+      const top = (h - ch) / 2
+      return {
+        left,
+        top,
+        right: left + cw,
+        bottom: top + ch,
+        width: cw,
+        height: ch,
+        cx: w / 2,
+        cy: h / 2,
+      }
+    }
+
     const burst360Behind = (n = 52, scale = 1.05) => {
-      const boost = Math.max(scale, Math.min(1.85, Math.min(w, h) / 360))
+      const box = getCardBox()
+      const boost = Math.max(scale, Math.min(1.45, box.width / 320))
       for (let i = 0; i < n; i++) {
         const a = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.2
-        const sp = (150 + Math.random() * 190) * boost
+        const sp = (180 + Math.random() * 210) * boost
         particles.push(
           makeP({
-            x: w / 2,
-            y: h / 2,
+            x: box.cx,
+            y: box.cy,
             vx: Math.cos(a) * sp,
             vy: Math.sin(a) * sp - 35,
             g: 220,
@@ -240,13 +276,16 @@ export function DealsPopup({
     }
 
     const frontShower = (n = 36) => {
+      const box = getCardBox()
+      const span = box.width + 80
+      const startX = box.left - 40
       for (let i = 0; i < n; i++) {
         particles.push(
           makeP({
-            x: w * (0.12 + Math.random() * 0.76),
-            y: -10 - Math.random() * 40,
-            vx: (Math.random() - 0.5) * 90,
-            vy: 60 + Math.random() * 120,
+            x: startX + Math.random() * span,
+            y: box.top - 16 - Math.random() * 48,
+            vx: (Math.random() - 0.5) * 110,
+            vy: 60 + Math.random() * 130,
             g: 260,
             wobble: 28,
             layer: "front",
@@ -256,23 +295,28 @@ export function DealsPopup({
     }
 
     const sideCannons = (n = 24) => {
-      const cannonScale = Math.max(1, Math.min(1.65, w / 640))
+      const box = getCardBox()
       const sources = [
-        { x: 10, a: -Math.PI / 3.4 },
-        { x: w - 10, a: -Math.PI + Math.PI / 3.4 },
+        // Left side of card: bursts up-left and up-across the card
+        { x: box.left + 8, y: box.bottom - 24, a: -Math.PI * 0.62, spread: 0.65 },
+        { x: box.left + 8, y: box.cy + 20, a: -Math.PI / 3.4, spread: 0.55 },
+        // Right side of card: bursts up-right and up-across the card
+        { x: box.right - 8, y: box.bottom - 24, a: -Math.PI * 0.38, spread: 0.65 },
+        { x: box.right - 8, y: box.cy + 20, a: -Math.PI + Math.PI / 3.4, spread: 0.55 },
       ]
+      const perSource = Math.max(8, Math.ceil(n / 2))
       for (const s of sources) {
-        for (let i = 0; i < n; i++) {
-          const a = s.a + (Math.random() - 0.5) * 0.55
-          const sp = (260 + Math.random() * 190) * cannonScale
+        for (let i = 0; i < perSource; i++) {
+          const a = s.a + (Math.random() - 0.5) * s.spread
+          const sp = 210 + Math.random() * 185
           particles.push(
             makeP({
               x: s.x,
-              y: h - 14,
+              y: s.y,
               vx: Math.cos(a) * sp,
               vy: Math.sin(a) * sp,
-              g: 340,
-              drag: 0.975,
+              g: 320,
+              drag: 0.972,
               layer: i % 3 === 0 ? "back" : "front",
             })
           )
@@ -349,19 +393,32 @@ export function DealsPopup({
     }
 
     resize()
-    burst360Behind(52, 1.05)
+    burst360Behind(96, 1.15)
     startLoop()
     timers.push(
       window.setTimeout(() => {
-        sideCannons(24)
+        sideCannons(44)
         startLoop()
       }, 90)
     )
     timers.push(
       window.setTimeout(() => {
-        frontShower(36)
+        frontShower(72)
         startLoop()
       }, 140)
+    )
+    timers.push(
+      window.setTimeout(() => {
+        burst360Behind(54, 0.95)
+        frontShower(48)
+        startLoop()
+      }, 260)
+    )
+    timers.push(
+      window.setTimeout(() => {
+        sideCannons(28)
+        startLoop()
+      }, 360)
     )
 
     window.addEventListener("resize", resize)
@@ -394,6 +451,7 @@ export function DealsPopup({
       />
 
       <div
+        ref={cardRef}
         className={`overflow-hidden relative z-10 w-full max-w-[min(28rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] rounded-2xl bg-white text-sky-400 flex flex-col justify-end items-center gap-1.5 py-4 px-4 shadow-2xl transition-all duration-500 ${
           entered ? "opacity-100 scale-100" : "opacity-0 scale-90"
         }`}
@@ -421,7 +479,7 @@ export function DealsPopup({
           type="button"
           onClick={onClose}
           aria-label="Close discount popup"
-          className="absolute top-2 right-2 z-20 p-2 bg-white/85 hover:bg-white text-sky-500 hover:text-sky-700 rounded-full shadow-md transition-colors cursor-pointer"
+          className="absolute top-2.5 right-2.5 z-20 p-1 text-sky-500 hover:text-sky-700 transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>

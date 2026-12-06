@@ -17,18 +17,6 @@ interface ProductCardProps {
   onAddToCart?: (id: string) => void
 }
 
-function NotchFillet({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      aria-hidden
-      className={`w-5 h-5 text-[#eff4f4] dark:text-[var(--card)] pointer-events-none ${className}`}
-    >
-      <path d="M20 0 H0 A20 20 0 0 1 20 20 Z" fill="currentColor" />
-    </svg>
-  )
-}
-
 export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   product,
   priority = false,
@@ -75,11 +63,21 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   }
 
   return (
-    <article className="card-perf-contain group relative w-full max-w-sm sm:max-w-md bg-[#eff4f4] dark:bg-[var(--card)] rounded-[30px] p-2.5 sm:p-3 overflow-visible border border-[#e0e9e9] dark:border-[var(--border-color)] shadow-[0_6px_24px_-8px_rgba(31,45,45,0.08)] hover:shadow-[0_14px_34px_-10px_rgba(31,45,45,0.16)] transition-shadow duration-300 font-sans flex flex-col">
-      {isPremium && <span aria-hidden className="premium-corner-ribbon" />}
+    <article className="card-perf-contain group relative w-full max-w-[420px] rounded-[24px] p-3.5 shadow-sm overflow-hidden bg-[#A67C52] [--card-border-bg:#A67C52] dark:bg-[var(--card)] dark:[--card-border-bg:var(--card)] dark:border dark:border-[var(--border-color)] flex flex-col font-sans">
+      {/* Top-Left PREMIUM Diagonal Ribbon */}
+      {isPremium && (
+        <div className="pointer-events-none absolute top-0 left-0 w-36 h-36 overflow-hidden z-20 rounded-tl-[24px]">
+          <div
+            className="absolute top-[26px] -left-[38px] w-[165px] py-1.5 -rotate-45 text-center text-[11px] font-bold tracking-[0.14em] text-white uppercase shadow-md"
+            style={{ background: "linear-gradient(135deg, #ffa447 0%, #f97316 100%)" }}
+          >
+            PREMIUM
+          </div>
+        </div>
+      )}
 
-      {/* 1. Framed Media Stage: Top-Left Offer, Top-Right Concave Price Notch, Bottom Status Strip */}
-      <div className="relative w-full aspect-[4/3] bg-[#f8fbfb] dark:bg-white/5 rounded-[22px] overflow-hidden">
+      {/* Inner Rounded Product Image Container */}
+      <div className="relative w-full aspect-[420/275] rounded-[20px] overflow-hidden bg-[#e8eaed] dark:bg-white/5">
         <Link
           href={productHref}
           prefetch={false}
@@ -123,23 +121,21 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
             </div>
           )}
 
-          {/* Bottom Integrated Delivery / Offer Banner */}
+          {/* Bottom Free Shipping / Status Banner */}
           <div
-            className={`absolute inset-x-0 bottom-0 z-10 px-3 py-1.5 text-center text-[11px] font-semibold tracking-wide flex items-center justify-center gap-1.5 pointer-events-none ${
+            className={`absolute inset-x-0 bottom-0 z-10 h-9 flex items-center justify-center gap-2 text-white text-[13px] font-medium pointer-events-none ${
               soldOut
-                ? "bg-neutral-900/95 text-white"
+                ? "bg-neutral-900/95"
                 : product.freeShipping
-                  ? "bg-[#567a59]/95 dark:bg-emerald-600/95 text-white"
-                  : discountPercent > 0
-                    ? "bg-neutral-900/90 text-white"
-                    : "bg-neutral-900/85 text-white"
+                  ? "bg-[#5e7f61]/95"
+                  : "bg-neutral-900/85"
             }`}
           >
             {soldOut ? (
               <span>Sold Out</span>
             ) : product.freeShipping ? (
               <>
-                <Truck className="w-3.5 h-3.5 shrink-0" />
+                <Truck className="w-4 h-4 shrink-0" strokeWidth={1.9} />
                 <span>{discountPercent > 0 ? "Free Shipping · Limited Time" : "Free Shipping"}</span>
               </>
             ) : discountPercent > 0 ? (
@@ -150,21 +146,19 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           </div>
         </Link>
 
-        {/* Top-Right Price in Concave Frame Cutout Notch */}
-        <div className="absolute top-0 right-0 z-20 bg-[#eff4f4] dark:bg-[var(--card)] rounded-bl-[20px] pl-3.5 pr-2.5 pt-1 pb-2 flex items-baseline gap-1.5 pointer-events-none">
-          <NotchFillet className="absolute -left-5 top-0" />
-          <NotchFillet className="absolute right-0 -bottom-5" />
-          <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#162020] dark:text-[var(--foreground)]">
+        {/* Top-Right Price Cutout Notch */}
+        <div className="product-price-notch absolute top-0 right-0 z-20 px-4 pt-1.5 pb-2.5 flex items-baseline gap-1.5 pointer-events-none">
+          <span className="text-[20px] font-extrabold tracking-tight leading-none text-white dark:text-[var(--foreground)]">
             ${formatPrice(product.price)}
           </span>
           {product.originalPrice && (
-            <span className="text-[11px] font-semibold text-[#5f7070] dark:text-neutral-400 line-through">
+            <span className="text-[11px] font-semibold text-white/75 dark:text-neutral-400 line-through">
               ${formatPrice(product.originalPrice)}
             </span>
           )}
         </div>
 
-        {/* Wishlist Heart Button — sibling outside <Link> */}
+        {/* Wishlist Heart Button */}
         <button
           type="button"
           onClick={(e) => {
@@ -173,91 +167,82 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           }}
           aria-label={liked ? `Remove ${product.title} from wishlist` : `Add ${product.title} to wishlist`}
           aria-pressed={liked}
-          className="absolute bottom-10 right-2.5 z-20 w-8 h-8 rounded-full bg-white/95 dark:bg-neutral-900/95 shadow-sm flex items-center justify-center text-neutral-600 dark:text-neutral-300 hover:text-red-500 hover:bg-white transition-colors cursor-pointer"
+          className="absolute right-3.5 bottom-[50px] z-20 w-10 h-10 rounded-full bg-white hover:scale-105 shadow-sm flex items-center justify-center transition cursor-pointer"
         >
           <Heart
-            className={`w-4 h-4 transition-colors ${
-              liked ? "fill-red-500 text-red-500" : ""
+            strokeWidth={1.9}
+            className={`w-5 h-5 transition-colors ${
+              liked ? "fill-red-500 text-red-500" : "text-[#374151]"
             }`}
           />
         </button>
       </div>
 
-      {/* 2. Footer: Title + Action Buttons Row, followed by Compact Pill Chips */}
-      <div className="px-1.5 pt-3 pb-1 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <h3
-              className={`text-base sm:text-lg font-bold text-[#162020] dark:text-[var(--foreground)] tracking-tight leading-snug line-clamp-1 ${
-                onOpenProduct ? "cursor-pointer" : ""
-              }`}
-              onClick={openProduct}
-            >
-              {product.title}
-            </h3>
-            <p className="text-xs text-[#4d5e5e] dark:text-[var(--muted-foreground)] line-clamp-1 mt-0.5">
-              {product.subtitle}
-            </p>
-          </div>
-
-          {/* Exact Existing Action Buttons */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={soldOut}
-              aria-label={soldOut ? `${product.title} is sold out` : `Add ${product.title} to cart`}
-              className={`p-2 rounded-xl border transition-all duration-200 cursor-pointer dark:bg-white/5 dark:border-white/10 dark:text-[var(--foreground)] dark:hover:border-white/40 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${
-                isAdded
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-600"
-                  : "border-[#d4e0e0] hover:border-[#162020] text-[#162020] bg-white/85 hover:bg-white active:scale-95"
-              }`}
-            >
-              <ShoppingCart className="w-4 h-4" />
-            </button>
-
-            {soldOut ? (
-              <button
-                type="button"
-                disabled
-                className="px-3.5 py-2 rounded-xl bg-neutral-200 text-neutral-500 text-xs font-bold tracking-wide whitespace-nowrap transition-all cursor-not-allowed dark:bg-white/10 dark:text-[var(--muted-foreground)]"
-              >
-                <span>SOLD OUT</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={openProduct}
-                aria-label={`Shop ${product.title} now`}
-                className="group/shop relative w-[96px] h-[34px] bg-[#222] dark:bg-white dark:text-black rounded-[0.45em] text-center cursor-pointer overflow-hidden transition-colors"
-              >
-                <span className="absolute inset-0 overflow-hidden rounded-[0.45em]">
-                  <span className="absolute left-0 w-full h-full top-0 flex items-center justify-center text-[11px] font-bold tracking-wide text-white dark:text-black transition-[top] duration-500 group-hover/shop:top-[-100%]">
-                    SHOP NOW
-                  </span>
-                  <span className="absolute left-0 w-full h-full top-full flex items-center justify-center text-white dark:text-black transition-[top] duration-500 group-hover/shop:top-0">
-                    <ShoppingCart className="w-4 h-4" />
-                  </span>
-                </span>
-              </button>
-            )}
-          </div>
+      {/* Title, Subtitle & Actions Row */}
+      <div className="flex items-center justify-between gap-2.5 mt-3.5 px-0.5">
+        <div className="min-w-0 flex-1">
+          <h3
+            className={`text-[17px] font-bold tracking-tight truncate text-white dark:text-[var(--foreground)] ${
+              onOpenProduct ? "cursor-pointer" : ""
+            }`}
+            onClick={openProduct}
+          >
+            {product.title}
+          </h3>
+          <p className="text-[12.5px] truncate mt-0.5 text-white/80 dark:text-[var(--muted-foreground)]">
+            {product.subtitle}
+          </p>
         </div>
 
-        {/* Footer Spec / Metadata Pills */}
-        {footerChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {footerChips.map((chip) => (
-              <span
-                key={chip}
-                className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/80 text-[#3c4d4d] dark:bg-white/10 dark:text-neutral-300"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleAddToCart}
+            disabled={soldOut}
+            aria-label={soldOut ? `${product.title} is sold out` : `Add ${product.title} to cart`}
+            className={`w-10 h-10 rounded-lg border flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              isAdded
+                ? "bg-emerald-50 border-emerald-300 text-emerald-600"
+                : "bg-white hover:bg-gray-50 border-black/10 text-[#1f2937] dark:bg-white/10 dark:border-white/10 dark:text-[var(--foreground)]"
+            }`}
+          >
+            <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={1.9} />
+          </button>
+
+          {soldOut ? (
+            <button
+              type="button"
+              disabled
+              className="h-10 px-4 rounded-lg bg-neutral-200 text-neutral-500 text-[12px] font-bold tracking-wide uppercase cursor-not-allowed dark:bg-white/10 dark:text-[var(--muted-foreground)]"
+            >
+              SOLD OUT
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openProduct}
+              aria-label={`Shop ${product.title} now`}
+              className="h-10 px-4 rounded-lg bg-[#1d1d1f] hover:bg-[#111111] text-white text-[12px] font-bold tracking-wide uppercase transition cursor-pointer dark:bg-white dark:text-black"
+            >
+              SHOP NOW
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Bottom Pill Tags Row */}
+      {footerChips.length > 0 && (
+        <div className="flex items-center flex-wrap gap-2 mt-3 px-0.5">
+          {footerChips.map((chip) => (
+            <span
+              key={chip}
+              className="px-3 py-1 rounded-full bg-white text-[#1f2937] text-[11.5px] font-medium dark:bg-white/10 dark:text-neutral-300"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      )}
     </article>
   )
 })
